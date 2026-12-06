@@ -2,11 +2,10 @@
 // analysis (PcgFile::analyzeCombiCrossDatasetCopy(), via
 // window.analyzeCombiCrossDatasetCopy()) finds at least one of the dragged
 // Combi's real Program dependencies not already present in the destination
-// dataset -- lets the user pick a destination bank per unresolved Program
-// (a radio-button-bar per Program, same `.is-link`-active look
-// pane.js's renderBankFilterRow()/createSelectControlRow() already use
-// elsewhere, just single-select instead of a toggle filter) before writing
-// anything. If every dependency is ALREADY present, this file's own
+// dataset -- lets the user pick a destination slot per unresolved Program
+// (per-bank slot dropdowns), or place all Programs of one engine type at
+// once with a bank button (blockBankButtons(), consecutive free slots),
+// before writing anything. If every dependency is ALREADY present, this file's own
 // startCombiCrossDatasetCopy() applies immediately and this panel never
 // appears at all -- same "write immediately, no confirmation" convention
 // every other edit in this app follows; the panel is only for the case that
@@ -142,6 +141,62 @@ function renderRoot() {
   }
 }
 
+// analysis.unresolved (one entry per missing Program) sorted by the first
+// Timbre that plays it, each with `timbres`: every Timbre index playing it.
+function unresolvedInTimbreOrder(analysis) {
+  const timbresOf = (u) =>
+    analysis.dependencies
+      .filter((d) => !d.found && d.srcBank === u.srcBank && d.srcNumber === u.srcNumber)
+      .map((d) => d.timbreIndex)
+      .sort((a, b) => a - b);
+  return analysis.unresolved
+    .map((u) => ({ ...u, timbres: timbresOf(u) }))
+    .sort((a, b) => (a.timbres[0] ?? 99) - (b.timbres[0] ?? 99));
+}
+
+// "T01" / "T02, T05" -- the Timbres (0-based indexes) playing one Program.
+function timbreLabel(timbres) {
+  return timbres.length > 0 ? timbres.map((t) => `T${String(t + 1).padStart(2, "0")}`).join(", ") : "T--";
+}
+
+// One button per destination bank any missing Program can go to (its
+// engine type matches -- `candidateBanks`), in the order they first appear.
+// A click places EVERY missing Program that fits that bank, in Timbre
+// order, into consecutive free slots from the first position where the
+// whole run fits (T01 -> 032, T03 -> 033, ...); Programs of the other
+// engine keep their choice. `block` (a Map key -> {bank, number}) is null
+// when no such run exists -- the button is disabled then. `active`: every
+// Program it covers is placed in this bank right now.
+function blockBankButtons(programs, dstPrograms, selections) {
+  const banks = [];
+  for (const program of programs) {
+    for (const bank of program.candidateBanks) if (!banks.includes(bank)) banks.push(bank);
+  }
+  return banks.map((bank) => {
+    const fitting = programs.filter((p) => p.candidateBanks.includes(bank));
+    const inBank = dstPrograms.filter((p) => p.bank === bank);
+    const free = new Set(inBank.filter((p) => looksLikeEmptyProgramName(p.name)).map((p) => p.number));
+    const slots = inBank.reduce((max, p) => Math.max(max, p.number + 1), 0);
+    let block = null;
+    for (let first = 0; first + fitting.length <= slots && !block; first++) {
+      let fits = true;
+      for (let i = 0; i < fitting.length && fits; i++) fits = free.has(first + i);
+      if (fits) block = new Map(fitting.map((p, i) => [`${p.srcBank}-${p.srcNumber}`, { bank, number: first + i }]));
+    }
+    const name = PROGRAM_BANK_NAMES[bank] || String(bank);
+    const label = `${name} (${programBankTypeName(fitting[0].bankType)})`;
+    const what = `${timbreLabel(fitting.flatMap((p) => p.timbres).sort((a, b) => a - b))}`;
+    return {
+      label,
+      block,
+      active: fitting.every((p) => selections.get(`${p.srcBank}-${p.srcNumber}`)?.bank === bank),
+      title: block
+        ? `Places ${what} in ${name}, ${kronosNumber([...block.values()][0].number)} onwards, one after another.`
+        : `${name} has no ${fitting.length} free slots in a row for ${what}.`,
+    };
+  });
+}
+
 function renderSession(mounted, open, session) {
   const { analysis, selections, dstPrograms, edge, sourceLabel, targetLabel } = session;
 
@@ -150,12 +205,6 @@ function renderSession(mounted, open, session) {
     return !selections.has(`${u.srcBank}-${u.srcNumber}`);
   });
 
-  // One row per Timbre in analysis.dependencies -- found ones grayed out/
-  // disabled (informational: nothing to decide, this Program's already in
-  // the destination), not-found ones just noted as "needs a destination
-  // below" (the actual bank-picker lives in the unresolved section, grouped
-  // by unique Program so several Timbres sharing one Program share one
-  // decision).
   // Timbres whose raw bank code isn't a confirmed Program bank AND isn't one
   // of the confirmed permanently-indexless hardware codes either (GM/G(n)/
   // g(n) -- see PcgFile.h's UnmappableTimbre doc comment) -- this project
@@ -173,18 +222,11 @@ function renderSession(mounted, open, session) {
     `
   );
 
-  const depRows = analysis.dependencies.map(
-    (dep) => lit.html`
-      <div class="cross-dataset-dep-row ${dep.found ? "is-found" : ""}">
-        <span class="cross-dataset-dep-label">Timbre ${dep.timbreIndex + 1}: ${dep.name || "(unnamed)"}</span>
-        <span class="cross-dataset-dep-status">${
-          dep.found
-            ? `already in destination (${formatBankNumber({ isProgram: true, bank: dep.foundBank, number: dep.foundNumber })})`
-            : "needs a destination bank below"
-        }</span>
-      </div>
-    `
-  );
+  // The missing Programs in Timbre order, each with the Timbres that play
+  // it (one Program can serve several) -- its row title and the order a
+  // bank button places them in.
+  const programs = unresolvedInTimbreOrder(analysis);
+  const bankButtons = blockBankButtons(programs, dstPrograms, selections);
 
   // One two-column row-editor per unique unresolved Program -- one table
   // row per eligible destination bank (matching engine type, already
@@ -224,16 +266,16 @@ function renderSession(mounted, open, session) {
   // placeholder) rather than pretending a slot exists; applyCombiCrossDatasetCopy()
   // re-validates the chosen slot fresh either way, so this is a UX nicety,
   // not the only safety net.
-  const unresolvedRows = analysis.unresolved.map((program) => {
+  const unresolvedRows = programs.map((program) => {
     const key = `${program.srcBank}-${program.srcNumber}`;
     const selected = selections.get(key);
     return lit.html`
       <div class="cross-dataset-unresolved-row">
         <div class="cross-dataset-unresolved-label">
-          ${program.name || "(unnamed)"} (${formatBankNumber(
+          ${timbreLabel(program.timbres)}: ${program.name || "(unnamed)"} ${formatBankNumber(
       { isProgram: true, bank: program.srcBank, number: program.srcNumber },
       program.bankType
-    )})
+    )}
         </div>
         ${
           program.candidateBanks.length === 0
@@ -277,6 +319,13 @@ function renderSession(mounted, open, session) {
   });
 
   const doClose = () => closeSession();
+  // Back to no choice at all: every bank button unpressed, every dropdown
+  // on its placeholder -- so a user who tried a bank button can still pick
+  // slots of their own.
+  const doRevert = () => {
+    selections.clear();
+    renderRoot();
+  };
   const doApply = async () => {
     const placements = analysis.unresolved
       .filter((u) => selections.has(`${u.srcBank}-${u.srcNumber}`))
@@ -302,24 +351,39 @@ function renderSession(mounted, open, session) {
         </div>
         <div class="sidebar-panel-body">
           ${
-            analysis.dependencies.length > 0
-              ? lit.html`<h3 class="sidebar-section-heading">Timbres</h3>
-                ${depRows}`
-              : lit.nothing
-          }
-          ${
             unmappableRows.length > 0
               ? lit.html`<h3 class="sidebar-section-heading">Unrecognized references</h3>
                 ${unmappableRows}`
               : lit.nothing
           }
           <h3 class="sidebar-section-heading">Choose a destination bank</h3>
+          ${
+            bankButtons.length > 0
+              ? lit.html`<div class="bank-filter-row cross-dataset-block-banks">
+                  ${bankButtons.map(
+                    (b) => lit.html`<button
+                      type="button"
+                      class="button is-small bank-filter-button ${b.active ? "is-link" : ""}"
+                      ?disabled=${!b.block}
+                      title=${b.title}
+                      @click=${() => {
+                        for (const [key, slot] of b.block) selections.set(key, slot);
+                        renderRoot();
+                      }}
+                    >${b.label}</button>`
+                  )}
+                </div>`
+              : lit.nothing
+          }
           ${unresolvedRows}
         </div>
         <div class="sidebar-panel-footer">
           <button class="button is-small cross-dataset-cancel" type="button" @click=${doClose}>Cancel</button>
           <button class="button is-small is-link cross-dataset-apply" type="button" ?disabled=${applyDisabled} @click=${doApply}>
             Apply
+          </button>
+          <button class="button is-small cross-dataset-revert" type="button" ?disabled=${selections.size === 0} @click=${doRevert}>
+            Revert
           </button>
         </div>
       </div>

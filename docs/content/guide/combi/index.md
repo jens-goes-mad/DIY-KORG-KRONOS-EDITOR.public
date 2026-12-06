@@ -84,12 +84,19 @@ copy to mean anything.
   in the destination, the copy applies immediately -- no extra step, same as any other
   drag-and-drop write in this app.
 - If **any Program doesn't exist yet**, a panel slides in from whichever side of the screen
-  the drop landed on, listing every Timbre (the ones already resolved grayed out) and, for
-  each Program that's missing, a small table -- one row per destination bank of the matching
-  engine type that has room, each with its own dropdown of that bank's actual free ("empty")
-  Program slots to choose from. Pick the exact slot you want it copied into. Apply copies each
-  chosen Program into its chosen slot and repoints the new Combi's Timbres to match, all in
-  one step; Cancel abandons the whole drop.
+  the drop landed on. Each missing Program gets a row titled with the Timbres that play it,
+  e.g. `T01, T08: Money 4 Nothing High Pad U-FF 067 (EXi)`, and one dropdown per destination
+  bank of the matching engine type that has room, listing that bank's free ("empty") slots.
+- Above the rows, one button per possible destination bank (e.g. `U-DD (EXi)`, `U-EE (HD-1)`)
+  places **every missing Program of that engine type at once**, in Timbre order, into free
+  slots one after another from the first place the whole run fits (T01 -> 032, T03 -> 033,
+  ...). A Combi that mixes EXi and HD-1 Programs needs one EXi and one HD-1 bank button. A
+  button is disabled when its bank has no long enough run of free slots; the dropdowns still
+  let you pick single slots by hand. **Revert** (next to Apply) clears every choice again --
+  bank buttons unpressed, dropdowns back to "choose a slot" -- so you can try a bank button
+  and still place the Programs yourself.
+- Apply copies each chosen Program into its chosen slot and repoints the new Combi's Timbres
+  to match, all in one step; Cancel abandons the whole drop.
 
 The source Combi (and its dataset) is never touched by any of this -- exactly like a
 same-dataset copy, only the destination changes.
