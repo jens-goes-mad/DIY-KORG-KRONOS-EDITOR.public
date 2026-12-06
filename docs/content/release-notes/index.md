@@ -17,6 +17,21 @@ in the repo for that level of detail).
 
 ## Next release (version number not assigned yet)
 
+- **Fixed: edits saved by earlier versions could be lost on the Kronos.** A `.PCG` holds a
+  checksum for each bank and for the Set List data, and the Kronos checks it when loading.
+  The app didn't update it, so the Kronos ignored the edited parts -- e.g. a Combi copied
+  into U-G didn't appear, with a "File not found" message. Saving now updates every
+  checksum. **Open and save again any file you edited with an earlier version** before
+  loading it on the Kronos.
+- **Fixed: Combis "Reset all entries"** stopped before the last slot (sometimes the one
+  before it) when the bank had run out of blank Combis to copy from.
+- **Copying a Combi to another dataset**: one button per destination bank places all
+  missing Programs of that engine at once, in free slots one after another (e.g. U-DD 032,
+  033, ...); each row names the Timbres that use its Program (`T01, T08: ...`); **Revert**
+  clears every choice so you can place them by hand. See
+  [Combi](/guide/combi).
+- **macOS app icon** for the downloaded app.
+
 - **Sound packs with missing banks show correctly**: a backup or sound pack can leave out
   banks anywhere -- e.g. Narf's "Ultimate Covers" has U-AA to U-FF but no U-G. The app now
   reads from the file which banks it contains. Before, every bank after such a gap showed

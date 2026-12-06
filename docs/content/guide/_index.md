@@ -197,6 +197,11 @@ file via a native Save dialog, pre-filled with its original filename. There's no
 autosave yet, so if you close the app without saving, whatever you did in that session
 is gone.
 
+Saving also updates the checksums the file keeps for each bank and for its Set List data
+-- the Kronos checks them when loading and ignores whatever doesn't match. Versions before
+this fix didn't update them, so **a file edited with an earlier version should be opened
+and saved again** before it goes onto the Kronos.
+
 **Unload** (next to Save As...) frees a dataset from memory entirely -- if it has any
 unsaved changes, a confirmation dialog warns you first, so an accidental click can't
 silently lose them. This is the one place unsaved changes are tracked and warned about

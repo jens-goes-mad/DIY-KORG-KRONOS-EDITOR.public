@@ -67,13 +67,14 @@ Samples (Double):
   **unreferenced** -- a reminder that the Kronos needs that bank loaded. The multisample
   names live in that `.KSC` too.
 - **Sampling RAM** (samples recorded on the Kronos itself) shows the number only.
-- A Program in **Drums** mode plays Drum Kits instead, which aren't decoded yet; an EXi
-  Program shows no sample list.
+- A Program in **Drums** mode plays Drum Kits instead, and a zone can play a Wave Sequence;
+  which kit or sequence is now known from the file (see [The file format](/format), section
+  5.10) but not shown in the app yet. An EXi Program shows no sample list.
 
 It is read directly from the Program's own data (details in
 [The file format](/format), section 5.8), with a few known limits: only HD-1 Programs are
-checked; Programs in Drums mode (which play Drum Kits) and EXi MOD-7 Programs' own sample
-section are not covered yet; and a user bank can't be told apart from Korg's very newest
+checked; Drum Kits and Wave Sequences aren't listed yet, and EXi MOD-7 Programs' own sample
+section isn't covered; and a user bank can't be told apart from Korg's very newest
 EXs libraries (EXs127 and above) from the backup file alone.
 
 ## KARMA GEs

@@ -80,7 +80,11 @@ user sample bank (orange) or a Korg EXs library (light gray) are marked with a s
 icon, and each zone's multisample is listed by name for ROM and Korg's EXs libraries (names
 checked against a real Kronos's own sample list). Which KARMA GE a Program or each of a
 Combi's four KARMA modules uses is decoded too, including whether a module runs and whether a
-GE is one of Korg's built-in presets or a User GE loaded from a `.KGE` file. The sample
+GE is one of Korg's built-in presets or a User GE loaded from a `.KGE` file. Which Drum Kit a Program in Drums mode plays, and which Wave
+Sequence a zone plays, is decoded and checked against Korg's factory file (every reference
+lands on a kit or sequence with a fitting name) -- not shown in the app yet. So are the
+checksums a file keeps per bank and for its Set List data, which the Kronos checks on load
+and which saving now keeps correct. The sample
 library files themselves (`.KSC` / `.KMP` / `.KSF`) are mapped out and checked against a
 real library, but the app doesn't read them yet. Full detail, including exactly
 what's still open, is in [The file format](/format).
@@ -109,7 +113,8 @@ The editor side, briefly (see the [User Guide](/guide) for the real walkthrough)
   empty slots to the end -- experimental). Copying a Combi onto an empty slot works
   *across datasets* too: every Program its Timbres depend on is matched byte-for-byte
   against the destination file, and a sliding panel lets you choose where to place any
-  that don't exist there yet before the copy applies.
+  that don't exist there yet -- slot by slot, or all of one engine type at once with a
+  bank button -- before the copy applies.
 - A printable Set List leadsheet (song names and comments, two pages per A4 sheet, set
   breaks and gig date from specially named slots), opened in the browser for printing or
   saving as PDF -- macOS only for now.
@@ -126,7 +131,8 @@ The editor side, briefly (see the [User Guide](/guide) for the real walkthrough)
 - Information lines on every Program and Combi: the KARMA GE(s) by name, and which sample
   every Program zone plays -- with User GEs and user sample banks marked, since those only
   sound right where the same files are loaded on the Kronos.
-- Save-to-file for a pane's edited dataset via a native Save dialog.
+- Save-to-file for a pane's edited dataset via a native Save dialog, keeping the file's
+  checksums correct so the Kronos accepts every edit.
 
 ## Beyond this repo
 
