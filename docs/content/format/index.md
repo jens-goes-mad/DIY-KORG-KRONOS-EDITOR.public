@@ -166,9 +166,8 @@ unscoped searches like finding `MBK1`/`PBK1` bank chunks anywhere in the
 file) that it went unnoticed for a while -- but a strict top-to-bottom walk
 of a file's *top-level* chunks (`PcgFile::topLevelChunkTags()`, added for
 the Internals pane) drifted out of sync after the first nested chunk with
-the old math, which is what surfaced this. `dwX`'s own meaning is still
-**unknown** -- only its presence, fixed position, and fixed width are
-confirmed.
+the old math, which is what surfaced this. `dwX`'s low byte is a
+checksum in the bank chunks (§1.3); the rest of it is still unknown.
 
 All tags found so far are 4 characters, first an uppercase letter,
 remaining three uppercase letters or digits (`[A-Z][A-Z0-9]{3}`) --
@@ -193,6 +192,26 @@ deliberately reverting the header-size fix while keeping that nested
 fixture makes the whole file fail to load at all ("No SDB1 chunk found"),
 confirming this isn't just a cosmetic offset difference but the mechanism
 a nested walk actually depends on.
+
+### 1.3 Bank checksums in `dwX` — CONFIRMED (2026-12-02)
+
+In the bank chunks `MBK1`, `PBK1`, `CBK1`, `DBK1`, `WBK1` and in `GLB1`,
+`dwX`'s **low byte is a checksum: the sum of all the chunk's content bytes
+mod 256** (the upper bytes look like a type/version: `0x0005..` Program
+banks, `0x0003..` Combi/Drum Kit banks, `0x0001..` Wave Sequence banks,
+`0x0002..` GLB1). Checked against 18 real PCGs (all with the header's
+checksum flag, §1.1 byte 8, = 1): it matched in all 369 such chunks the
+Kronos or a vendor wrote; the only mismatches were banks this app had
+edited. Containers (`PCG1`, `SLS1`, `PRG1`, `CMB1`, `DKT1`, `WSQ1`),
+`DIV1`, `SLD1`, `STL1` and `DPI1` never match -- no checksum there.
+
+Found the hard way: `K2_20261202.PCG` (Programs copied into U-DD/U-EE, a
+Combi into U-G 127) loaded on the Kronos with "File not found" and without
+the new Combi -- the three edited banks' checksums were stale. The same
+file with only those three bytes corrected is what `PcgFile::save()` now
+writes (`updateChunkChecksums()`, only when the header flag is 1); an
+unedited file still saves byte-identical. Hardware confirmation of the
+corrected file: pending.
 
 ## 2. Chunk hierarchy
 
@@ -1454,10 +1473,8 @@ Recorded here for later, even though nothing below is wired into
     2026-11-15: that 21 is the `0x0015` beside each Program bank mask
     (§2.1), the same in every file; the masks themselves only ever use
     20 bits. Its meaning is still open.
-11. The file-header checksum flag (§1.1, byte offset 8) -- our real
-    sample reads `0x01` ("checksum present" per the external reference),
-    but where any such checksum would actually live, and over what range
-    of bytes, hasn't been investigated at all.
+11. **RESOLVED (2026-12-02), see §1.3**: the checksum the header flag
+    (§1.1, byte 8) announces is per bank chunk, in `dwX`'s low byte.
 12. The apparent second `SLS1`/`PRG1`/`MBK1`/`PBK1` sequence right after
     an `INI1` chunk in the external reference's example (§7) -- a real
     second copy of something, or an artifact of how that document's own

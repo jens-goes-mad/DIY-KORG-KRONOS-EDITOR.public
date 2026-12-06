@@ -255,7 +255,9 @@ public:
     bool loadFromMemory(std::vector<uint8_t> data, std::string& error);
 
     // Writes the retained raw bytes (data_) straight to `path`, verbatim --
-    // no re-serialization, no re-deriving anything. This is deliberately
+    // no re-serialization, no re-deriving anything except the bank chunks'
+    // checksums (format doc §1.3; refreshed in data_ first -- without them
+    // the Kronos drops every edited bank). This is deliberately
     // simple: every edit this app makes (copyProgramFrom(), putSongRecordBytes())
     // already writes directly into data_ the moment it happens (see
     // STATE.md's "ARCHITECTURE" section), so by the time save() is called

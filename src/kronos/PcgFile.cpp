@@ -94,6 +94,31 @@ void collectChunks(const std::vector<uint8_t>& data, size_t start, size_t end, c
         data, start, end, [&wantedTag](const std::string& tag) { return tag == wantedTag; }, out, depth);
 }
 
+// The chunks whose dwX carries a checksum in its low byte: the sum of all
+// content bytes mod 256 (docs/content/format/index.md §1.3). Found
+// 2026-12-02 when the first edited full backup (K2_20261202.PCG) loaded on
+// the Kronos without its edited banks ("File not found", the new Combi
+// missing from U-G); checked against 18 real PCGs: these six tags matched in
+// all 369 unedited chunks, the only mismatches were banks this app had
+// edited. Containers, DIV1, SLD1, STL1 and DPI1 never match -- no checksum.
+// Only when the header's checksum flag (byte 8) is 1, as in every file seen.
+bool chunkHasChecksum(const std::string& tag) {
+    return tag == "MBK1" || tag == "PBK1" || tag == "CBK1" || tag == "DBK1" || tag == "WBK1" || tag == "GLB1";
+}
+
+constexpr size_t kChecksumFlagOffset = 8;
+
+void updateChunkChecksums(std::vector<uint8_t>& data) {
+    if (data.size() <= kChecksumFlagOffset || data[kChecksumFlagOffset] != 1) return;
+    std::vector<ChunkInfo> chunks;
+    collectChunks(data, 16, data.size(), chunkHasChecksum, chunks, 0);
+    for (const auto& chunk : chunks) {
+        uint8_t sum = 0;
+        for (size_t i = chunk.contentStart; i < chunk.contentEnd; ++i) sum = static_cast<uint8_t>(sum + data[i]);
+        data[chunk.contentStart - 1] = sum;  // dwX is big-endian: its low byte ends the 12-byte header
+    }
+}
+
 // DIV1's bank masks -- which Program/Combi banks this file contains (see
 // docs/content/format/index.md §2.1). Bit n of `programs` is Program bank n
 // (§5.2's index, INT-A..USER-GG), bit n of `combis` Combi bank n (§5.1).
@@ -537,6 +562,10 @@ bool PcgFile::save(const std::string& path, std::string& error) {
         error = "No file loaded";
         return false;
     }
+
+    // The banks' checksums go stale with every record write; the Kronos
+    // drops a bank whose checksum doesn't match. Unedited banks keep theirs.
+    updateChunkChecksums(data_);
 
     std::ofstream file(path, std::ios::binary);
     if (!file) {
@@ -1120,14 +1149,35 @@ bool looksLikeEmptyCombiName(const std::string& name) {
 // out of it by moveCombiToBank(), or a slot reset by resetCombi()).
 // Distinct from Korg's own plain "Init Combi" so a cleared slot is
 // unmistakable; looksLikeEmptyCombiName() above matches both.
+const char* const kVacatedCombiName = "- Init Combi -";
+
 void patchCombiNameToVacated(std::vector<uint8_t>& recordBytes) {
     constexpr size_t kNameOffset = 4;
     constexpr size_t kNameLength = 24;
-    static const std::string kVacatedName = "- Init Combi -";
+    static const std::string kVacatedName = kVacatedCombiName;
     for (size_t i = 0; i < kNameLength; ++i) {
         recordBytes[kNameOffset + i] =
             i < kVacatedName.size() ? static_cast<uint8_t>(kVacatedName[i]) : 0;
     }
+}
+
+// A blank Combi of `bank` to copy into a slot being vacated or reset --
+// there's no shipped Init Combi template (see moveCombiToBank()'s doc
+// comment), so it's sourced live: Korg's own "Init Combi" first, else a
+// slot this app already vacated ("- Init Combi -" -- the same blank bytes,
+// renamed by patchCombiNameToVacated()). Taking only Korg's ones (as both
+// callers did until 2026-12-02) let a bulk "Reset all entries" use up its
+// own donors: each reset renames its slot, so the last plain "Init Combi"
+// of a bank could never be reset ("Can't reset -- no Init Combi slot").
+// The slot being reset may be its own donor -- it's blank then anyway.
+std::optional<int> findBlankCombiDonor(const std::vector<CombiInfo>& combis, int bank) {
+    std::optional<int> vacated;
+    for (const auto& combi : combis) {
+        if (combi.bank != bank) continue;
+        if (combi.name == "Init Combi") return combi.number;
+        if (!vacated && combi.name == kVacatedCombiName) vacated = combi.number;
+    }
+    return vacated;
 }
 
 // Case-insensitive "does this Program's name look like an untouched/empty
@@ -1648,15 +1698,9 @@ PcgFile::CombiRearrangeResult PcgFile::moveCombiToBank(int srcBank, int srcNumbe
     // Find a real "Init Combi" elsewhere in the SOURCE's own bank to fill
     // the vacated slot with -- see this method's own doc comment for why
     // this is sourced live rather than from a shipped template.
-    std::optional<int> fillerNumber;
-    for (const auto& combi : combis_) {
-        if (combi.bank == srcBank && combi.number != srcNumber && combi.name == "Init Combi") {
-            fillerNumber = combi.number;
-            break;
-        }
-    }
+    const std::optional<int> fillerNumber = findBlankCombiDonor(combis_, srcBank);
     if (!fillerNumber.has_value()) {
-        result.error = "Can't vacate -- no other \"Init Combi\" slot exists in this bank to fill it with";
+        result.error = "Can't vacate -- no \"Init Combi\" slot exists in this bank to fill it with";
         return result;
     }
 
@@ -1755,13 +1799,7 @@ PcgFile::CombiRearrangeResult PcgFile::resetCombi(int bank, int number) {
     // moveCombiToBank()'s own doc comment and STATE.md entry 34), and this
     // project's "no guessing, ever" rule rules out fabricating one. Same
     // exact-match donor search moveCombiToBank() uses to vacate a slot.
-    std::optional<int> fillerNumber;
-    for (const auto& combi : combis_) {
-        if (combi.bank == bank && combi.number != number && combi.name == "Init Combi") {
-            fillerNumber = combi.number;
-            break;
-        }
-    }
+    const std::optional<int> fillerNumber = findBlankCombiDonor(combis_, bank);
     if (!fillerNumber.has_value()) {
         result.error = "Can't reset -- no \"Init Combi\" slot exists in this bank to source a blank record from";
         return result;

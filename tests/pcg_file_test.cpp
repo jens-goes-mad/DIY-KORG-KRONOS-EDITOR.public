@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -1436,6 +1437,73 @@ void testSaveRoundTrip() {
     kronos::PcgFile empty;
     std::string emptyError;
     CHECK(!empty.save(path, emptyError));
+}
+
+// save() refreshes the bank chunks' checksums (format doc §1.3): dwX's low
+// byte = content byte sum mod 256, for MBK1/PBK1/CBK1/DBK1/WBK1/GLB1 when
+// the header's checksum flag (byte 8) is 1. Without it the Kronos dropped
+// every edited bank (K2_20261202.PCG, 2026-12-02). Read back with a walk of
+// its own, not PcgFile's.
+std::vector<std::pair<std::string, uint32_t>> chunkChecksumStates(const std::vector<uint8_t>& d, size_t start,
+                                                                  size_t end) {
+    std::vector<std::pair<std::string, uint32_t>> out;  // tag, dwX -- for leaf bank chunks: (dwX & 0xff) == sum?
+    while (start + 12 <= end) {
+        const std::string tag(reinterpret_cast<const char*>(&d[start]), 4);
+        const uint32_t size = (uint32_t(d[start + 4]) << 24) | (uint32_t(d[start + 5]) << 16) |
+                              (uint32_t(d[start + 6]) << 8) | d[start + 7];
+        const uint32_t dwx = (uint32_t(d[start + 8]) << 24) | (uint32_t(d[start + 9]) << 16) |
+                             (uint32_t(d[start + 10]) << 8) | d[start + 11];
+        const size_t content = start + 12;
+        if (tag == "PCG1" || tag == "SLS1" || tag == "PRG1" || tag == "CMB1") {
+            auto inner = chunkChecksumStates(d, content, content + size);
+            out.insert(out.end(), inner.begin(), inner.end());
+        } else {
+            uint8_t sum = 0;
+            for (size_t i = content; i < content + size; ++i) sum = static_cast<uint8_t>(sum + d[i]);
+            out.push_back({tag, (dwx & 0xff) == sum ? 1u : 0u});
+        }
+        start = content + size;
+    }
+    return out;
+}
+
+std::vector<uint8_t> readWholeFile(const char* path) {
+    std::ifstream f(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+
+void testSaveUpdatesBankChecksums() {
+    const char* path = "pcg_file_test_checksum_output.tmp";
+    for (int flag = 0; flag <= 1; ++flag) {
+        auto data = buildSyntheticPcgFile();
+        data[8] = static_cast<uint8_t>(flag);
+        kronos::PcgFile pcg;
+        std::string error;
+        CHECK(pcg.loadFromMemory(std::move(data), error));
+        auto record = pcg.programRecordBytes(1, 1);
+        CHECK(record.has_value());
+        if (!record) return;
+        record->back() = static_cast<uint8_t>(record->back() + 1);  // an edit: the bank's old checksum is stale
+        CHECK(pcg.putProgramRecordBytes(1, 1, *record));
+        CHECK(pcg.save(path, error));
+
+        const auto saved = readWholeFile(path);
+        int banks = 0, matching = 0, others = 0;
+        for (const auto& [tag, ok] : chunkChecksumStates(saved, 16, saved.size())) {
+            const bool bank = tag == "PBK1" || tag == "MBK1" || tag == "CBK1";
+            if (bank) { ++banks; matching += ok; }
+            else others += ok ? 0 : 1;
+        }
+        CHECK_EQ(banks, 3, "the fixture's three bank chunks");
+        if (flag == 1) {
+            CHECK_EQ(matching, 3, "checksum flag 1: every bank chunk's checksum matches after save()");
+        } else {
+            CHECK(matching < 3);  // flag 0: dwX left as it was (the fixture's 0)
+        }
+        // DIV1/SDB1/SBK1 have no checksum: their dwX stays as it was.
+        CHECK_EQ(saved[16 + 12 + 11], uint8_t{0}, "DIV1's dwX untouched");
+    }
+    std::remove(path);
 }
 
 // PcgFile::isDirty() (2026-08-15) -- every raw-byte write funnels through
@@ -3053,6 +3121,35 @@ void testResetCombi() {
                  "Song A's cached instrumentName now resolves to the reset content");
     }
 
+    // --- "Reset all entries": every slot of bank 0 in order, its only
+    // "Init Combi" (slot 4) included. Until 2026-12-02 each reset's renamed
+    // "- Init Combi -" wasn't accepted as a donor and a slot never donated
+    // to itself, so the bank's last "Init Combi" couldn't be reset (owner's
+    // report: the last slot, sometimes the one before, stayed) ------------
+    {
+        kronos::PcgFile pcg;
+        std::string error;
+        bool loaded = pcg.loadFromMemory(buildCombiRearrangeFixture(), error);
+        CHECK(loaded);
+        if (!loaded) return;
+
+        const int slots = pcg.combiBankInfo()[0].numRecords;
+        CHECK(slots > 4);
+        for (int n = 0; n < slots; ++n) {
+            auto result = pcg.resetCombi(0, n);
+            CHECK(result.ok);
+            if (!result.ok) std::fprintf(stderr, "  resetCombi(0, %d) error: %s\n", n, result.error.c_str());
+        }
+        for (int n = 0; n < slots; ++n) {
+            auto combi = pcg.decodeCombi(0, n);
+            CHECK(combi.has_value());
+            if (combi) CHECK(combi->name == "Init Combi" || combi->name == "- Init Combi -");
+        }
+        // Bank 0 now only holds vacated slots: a reset still finds a donor.
+        auto again = pcg.resetCombi(0, 0);
+        CHECK(again.ok);
+    }
+
     // --- Rejected: bank 1 has no exact "Init Combi" donor ----------------
     {
         kronos::PcgFile pcg;
@@ -4350,6 +4447,7 @@ int main() {
     testPcgFileEndToEnd();
     testPcgFileNoSetlists();
     testSaveRoundTrip();
+    testSaveUpdatesBankChecksums();
     testDirtyTracking();
     testResolveDuplicates();
     testResolveDuplicatesConsolidateDifferentContent();
