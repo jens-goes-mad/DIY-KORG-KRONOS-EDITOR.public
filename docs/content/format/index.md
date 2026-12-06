@@ -193,17 +193,36 @@ fixture makes the whole file fail to load at all ("No SDB1 chunk found"),
 confirming this isn't just a cosmetic offset difference but the mechanism
 a nested walk actually depends on.
 
-### 1.3 Bank checksums in `dwX` — CONFIRMED (2026-12-02)
+### 1.3 Checksums in `dwX` — CONFIRMED (2026-12-02, extended 2026-12-06)
 
-In the bank chunks `MBK1`, `PBK1`, `CBK1`, `DBK1`, `WBK1` and in `GLB1`,
-`dwX`'s **low byte is a checksum: the sum of all the chunk's content bytes
-mod 256** (the upper bytes look like a type/version: `0x0005..` Program
+In every **data** chunk -- `MBK1`, `PBK1`, `CBK1`, `DBK1`, `WBK1`, `GLB1`,
+and (2026-12-06) the Set List chunks `SBK1`/`SDB1` and the Drum Track
+pattern chunks `DPN1`/`DPD1`/`DPV1` -- `dwX`'s **low byte is a checksum:
+the sum of all the chunk's content bytes mod 256** (the upper bytes look like a type/version: `0x0005..` Program
 banks, `0x0003..` Combi/Drum Kit banks, `0x0001..` Wave Sequence banks,
 `0x0002..` GLB1). Checked against 18 real PCGs (all with the header's
 checksum flag, §1.1 byte 8, = 1): it matched in all 369 such chunks the
 Kronos or a vendor wrote; the only mismatches were banks this app had
 edited. Containers (`PCG1`, `SLS1`, `PRG1`, `CMB1`, `DKT1`, `WSQ1`),
 `DIV1`, `SLD1`, `STL1` and `DPI1` never match -- no checksum there.
+
+**2026-12-06 extension**: PCG Tools (`DaBlick/PCG-Tools`,
+`KronosPcgMemory.cs` `FixChecksumValues()`) computes the same sum into the
+same byte for `PBK1`/`MBK1`/`CBK1`/`SBK1`/`GLB1`/`WBK1`/`DBK1` -- an
+independent confirmation, and the pointer to `SBK1`, which the first check
+had missed (it treated `SLD1`/`STL1` as leaves and never looked inside).
+Re-checked with a walk into every container: `SBK1` 12/12, `SDB1` 12/12
+(not in PCG Tools' list), `DPN1`/`DPD1` 1/1, `DPV1` 246/246 match; `DPS1`
+(`0x400`) is a container. So until 2026-12-06 every Set List edit this app
+saved also left stale checksums. Re-saving each of the 16 unedited real
+PCGs with the full list gives a byte-identical file.
+
+Open (§8 #11): PCG Tools takes the checksum flag from header **byte 7**
+(0 = OS 1.0/1.1, no checksums; 1 = OS 2.x; 2 = OS 3.x), not byte 8; every
+file at hand reads `02 01` there, so both readings agree on all of them.
+PCG Tools also says OS 1.5/1.6 files carry a second copy of each checksum
+in an `INI2`/`INI3` chunk (bank's entry + 54) -- no such file at hand, and
+`save()` doesn't update it.
 
 Found the hard way: `K2_20261202.PCG` (Programs copied into U-DD/U-EE, a
 Combi into U-G 127) loaded on the Kronos with "File not found" and without
@@ -227,10 +246,12 @@ PCG1                                -- whole-file container
  │   └─ MBK1 / PBK1  x0..20         -- in bank order, MBK1/PBK1 per bank's engine
  ├─ CMB1                            -- Combis: 14 sub-banks (§5.1)
  │   └─ CBK1  x0..14
- ├─ DKT1                            -- Drum Kits -- NOT explored
- ├─ WSQ1                            -- Wave Sequences -- NOT explored
+ ├─ DKT1                            -- Drum Kits (DBK1 banks, §2.2, §5.10)
+ ├─ WSQ1                            -- Wave Sequences (WBK1 banks, §2.2, §5.10)
  ├─ GLB1                            -- Global settings -- NOT explored
- └─ DPI1                            -- unidentified -- NOT explored
+ └─ DPI1                            -- User Drum Track patterns (per PCG Tools):
+     ├─ DPN1, DPD1                     DPD1 = pattern names + headers
+     └─ DPS1 > DPV1 ...                the patterns -- seen in one file, NOT decoded
 ```
 
 `PCG1` itself is a real, explicit chunk (its own 12-byte header, §1.2)
@@ -306,6 +327,18 @@ on the Kronos it plays whatever that unit has there.
 `bankNumbersOf()` (`PcgFile.cpp`) applies this; a file without `DIV1`, or whose
 mask doesn't count exactly the chunks present, falls back to file order (the
 only reading this project had before).
+
+### 2.2 Bank IDs in the bank headers — CONFIRMED (2026-12-06)
+
+Every bank chunk's content starts with three u32be: record count, record
+size, **bank ID** (records follow). Pointed at by PCG Tools
+(`PcgFileReader.cs`), checked against all 18 real PCGs: mapped as
+Program `0..4` = INT-A..E, **`0x8000` = INT-F**, `0x20000 + k` = USER-A + k
+(file index 6 + k); Combi `0..6` = INT-A..G, `0x20000 + k` = USER-A + k
+(index 7 + k); the IDs give exactly the bank numbers DIV1's masks give
+(§2.1) in every file, including Narf's packs with gaps -- two independent
+sources for the same answer. Drum Kit (`DBK1`) and Wave Sequence (`WBK1`)
+banks carry the same three words (`0` = INT, `0x20000 + k` = USER-A + k).
 
 ## 3. SDB1 -- Set List names — CONFIRMED
 
@@ -990,6 +1023,34 @@ What was checked, and how:
 
 Nothing in this app reads these files yet; see STATE.md for the plan. Open points: §8 #16.
 
+### 5.10 Drum Kit and Wave Sequence references — CONFIRMED (2026-12-06)
+
+Pointed at by PCG Tools (`KronosOasysProgram.cs` `GetUsedDrumKit()`,
+`KronosProgram.cs` `GetUsedWaveSequence()`), whose offsets predate the
+UUID layout of §5.8; on today's files both references sit in the zone's
+**MS Number field** (+18..19, little-endian), with the fixed legacy UUID
+`4b4f5247-0000-0000-0000-00004d530000` in +1..16:
+
+- **Drum Kit**: Oscillator Mode Drums / Double Drums (§5.8) -> OSC1 zone 1
+  (and OSC2 zone 1 for Double Drums). Number = INT kits first (40 of them
+  in Korg's file), then 16 per user bank. `K1/PRELOAD.PCG`: all 110
+  references name their own kit ("Studio Standard Kit" -> 21 "Studio
+  Standard Kit", "Rock Kit Ambi3 Mic SnOff" -> 51 "RockAmbi Kit SnOff
+  Amb3", "Crazy Triki Kit" -> 6 "Tricki kit"). That file's kit banks are
+  INT, U-A, U-B, U-C, so this doesn't yet tell file order from absolute
+  numbering.
+- **Wave Sequence**: a zone with MS Type 2 (§5.8). Number is **absolute**:
+  INT 0-149, then 32 per user bank (USER-F = 310-341). `K1/PRELOAD.PCG`
+  (WS banks INT, U-A, U-F): all 252 references land on a sequence of that
+  file, with fitting names ("Crimson King Strings WS" -> 141 "Looped Tape 3
+  Violins 2", "Stradivari Legato EXs18" -> 310-314 "R.R. Strad Staccato
+  p..ff"). Counted in file order instead, they'd run past the file's 214.
+
+Both are references **into whatever the unit holds**: Narf's K2 pack has
+284 Wave Sequence references, 264 to sequences the pack doesn't contain,
+and the owner's full backups `K1_20260418.PCG` / `K3/ALL.PCG` hold no Drum
+Kits at all (no `DKT1`), yet 51 of their Programs play kits.
+
 ## 6. Combi Timbre references — CONFIRMED (Program refs), status byte CONFIRMED
 
 Each Combi record (`CMB1 > CBK1`, §5.1) has 16 Timbre slots, each optionally
@@ -1321,8 +1382,9 @@ hardware: that the unit shows the PDF's name for a preset number (anchor below).
   these rely on the factory `PRELOAD.KGE` being loaded. No GE of Narf's own.
 - Drum Track: every Combi and Program uses a Preset pattern except Program
   "Belly Intellesting" (U-FF 010): User pattern 12. User patterns are not in
-  this PCG (where the Kronos stores them is not investigated), so on another
-  unit that Program plays whatever that unit's User pattern 12 is.
+  this PCG -- per PCG Tools they'd be in a `DPI1` chunk (§2, seen only in
+  `JMJ KRONOS 2.PCG`, not decoded) -- so on another unit that Program plays
+  whatever that unit's User pattern 12 is.
 
 **Hardware anchor to check**: Combi "Money For Nothing" (Narf K2 file, loaded
 as shipped), KARMA Module A should show GE 652 "Analog Velvet 2".
@@ -1474,7 +1536,9 @@ Recorded here for later, even though nothing below is wired into
     (§2.1), the same in every file; the masks themselves only ever use
     20 bits. Its meaning is still open.
 11. **RESOLVED (2026-12-02), see §1.3**: the checksum the header flag
-    (§1.1, byte 8) announces is per bank chunk, in `dwX`'s low byte.
+    announces is per data chunk, in `dwX`'s low byte. Still open: whether
+    the flag is byte 7 (PCG Tools) or byte 8 (the external reference), and
+    the OS 1.5/1.6 `INI2`/`INI3` copies (§1.3).
 12. The apparent second `SLS1`/`PRG1`/`MBK1`/`PBK1` sequence right after
     an `INI1` chunk in the external reference's example (§7) -- a real
     second copy of something, or an artifact of how that document's own

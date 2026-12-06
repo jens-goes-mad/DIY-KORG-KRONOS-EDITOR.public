@@ -18,3 +18,8 @@ copied from these -- they're cross-references, not a source of implementation co
   against this project's own real Combi samples before trusting any of it; see
   `docs/content/format/index.md`'s Combi Timbre section for what was confirmed and what's
   still only this source's claim, not independently re-derived.
+- **Source code read 2026-12-06** (C#, `KorgKronosTools/Model/`, commit `0a65455`, 2019;
+  read only, nothing copied): its checksum code, bank-header IDs, Drum Kit / Wave Sequence
+  references and `DPI1` reader led to format doc §1.3 (extended), §2.2 and §5.10 -- each
+  re-checked against this project's own real files first, with its OS 1.x-era offsets
+  translated to today's UUID zone layout. It has nothing on KARMA GEs.

@@ -1497,10 +1497,11 @@ void testSaveUpdatesBankChecksums() {
         CHECK_EQ(banks, 3, "the fixture's three bank chunks");
         if (flag == 1) {
             CHECK_EQ(matching, 3, "checksum flag 1: every bank chunk's checksum matches after save()");
+            CHECK_EQ(others, 0, "and the Set List chunks' (SDB1, SBK1) too");
         } else {
             CHECK(matching < 3);  // flag 0: dwX left as it was (the fixture's 0)
         }
-        // DIV1/SDB1/SBK1 have no checksum: their dwX stays as it was.
+        // DIV1 has no checksum: its dwX stays as it was.
         CHECK_EQ(saved[16 + 12 + 11], uint8_t{0}, "DIV1's dwX untouched");
     }
     std::remove(path);

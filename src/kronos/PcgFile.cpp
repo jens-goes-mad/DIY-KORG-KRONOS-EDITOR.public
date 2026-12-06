@@ -95,15 +95,23 @@ void collectChunks(const std::vector<uint8_t>& data, size_t start, size_t end, c
 }
 
 // The chunks whose dwX carries a checksum in its low byte: the sum of all
-// content bytes mod 256 (docs/content/format/index.md §1.3). Found
-// 2026-12-02 when the first edited full backup (K2_20261202.PCG) loaded on
-// the Kronos without its edited banks ("File not found", the new Combi
-// missing from U-G); checked against 18 real PCGs: these six tags matched in
-// all 369 unedited chunks, the only mismatches were banks this app had
-// edited. Containers, DIV1, SLD1, STL1 and DPI1 never match -- no checksum.
+// content bytes mod 256 (docs/content/format/index.md §1.3) -- every DATA
+// chunk; containers (PCG1, SLS1, SLD1, STL1, PRG1, CMB1, DKT1, WSQ1, DPI1,
+// DPS1) and DIV1 have none. Found 2026-12-02 when the first edited full
+// backup (K2_20261202.PCG) loaded on the Kronos without its edited banks;
+// the Set List chunks (SBK1, SDB1) and the Drum Track pattern chunks were
+// added 2026-12-06 after PCG Tools (DaBlick/PCG-Tools, KronosPcgMemory.cs
+// FixChecksumValues(): same sum, same byte, lists SBK1 but not SDB1)
+// pointed at SBK1. Checked against 18 real PCGs: every one of these matched
+// in every unedited file (SBK1 12/12, SDB1 12/12, DPV1 246/246, ...).
 // Only when the header's checksum flag (byte 8) is 1, as in every file seen.
 bool chunkHasChecksum(const std::string& tag) {
-    return tag == "MBK1" || tag == "PBK1" || tag == "CBK1" || tag == "DBK1" || tag == "WBK1" || tag == "GLB1";
+    static const char* const kTags[] = {"MBK1", "PBK1", "CBK1", "DBK1", "WBK1", "GLB1",
+                                        "SBK1", "SDB1", "DPN1", "DPD1", "DPV1"};
+    for (const char* t : kTags) {
+        if (tag == t) return true;
+    }
+    return false;
 }
 
 constexpr size_t kChecksumFlagOffset = 8;
