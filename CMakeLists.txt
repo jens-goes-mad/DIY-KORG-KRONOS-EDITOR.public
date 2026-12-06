@@ -249,10 +249,12 @@ if (APPLE)
             MACOSX_BUNDLE TRUE
             MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/generated/Info.plist"
         )
-        # No CFBundleIconFile/AppIcon.icns yet -- no icon asset exists in
-        # this repo at all, not just unwired. Ships with the generic system
-        # app icon until one gets designed; a real fix, not a placeholder
-        # left half-done, just a smaller scope than this pass covers.
+        # The app icon (2026-12-06): platform/macos/AppIcon.icns, built from
+        # AppIcon.svg next to it (render at 1024 px, then sips + iconutil --
+        # see platform/macos/README.md), named by Info.plist's CFBundleIconFile.
+        set(EDITOR_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/platform/macos/AppIcon.icns")
+        target_sources(kronos_editor PRIVATE "${EDITOR_APP_ICON}")
+        set_source_files_properties("${EDITOR_APP_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     endif()
 elseif (${CMAKE_SYSTEM_NAME} MATCHES "Linux")
     find_package(PkgConfig REQUIRED)
