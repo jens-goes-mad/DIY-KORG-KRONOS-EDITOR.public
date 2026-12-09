@@ -1309,6 +1309,15 @@ choc::value::Value EditorBridge::copyProgram(const choc::value::ValueView& args)
     return makeOk();
 }
 
+std::string EditorBridge::placeProgramRecordRaw(int datasetId, int bank, int number, const std::vector<uint8_t>& record,
+                                                kronos::ProgramBankType type) {
+    auto* file = fileOf(datasetId);
+    if (file == nullptr) return "Destination dataset is no longer open.";
+    if (isProgramRecordLocked(datasetId, bank, number)) return "Can't copy: the destination Program is open in an editor.";
+    auto error = file->placeProgramRecord(record, type, bank, number);
+    return error.has_value() ? programCopyErrorMessage(*error) : std::string();
+}
+
 choc::value::Value EditorBridge::swapProgram(const choc::value::ValueView& args) {
     const int datasetId = intArg(args, 0);
     const int bankA = intArg(args, 1);

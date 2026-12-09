@@ -12,12 +12,12 @@ namespace kronos {
 // Korg's tables (Prog_HD-1.txt / Prog_EXi_Common.txt /
 // CombiAndSongTimbreSet.txt) put Module A's GE Number at SysEx offset 1814
 // and its "Run GE" (bit 5) at 2108; Modules B-D follow at a 744-byte stride
-// (2558/3302/4046). File offset = SysEx offset + 4, the same shift as the
-// Combi Timbres. Checked against real bytes (2026-11-15): read
+// (2558/3302/4046). SysEx offset = record offset (records framed right
+// since 2026-12-09, STATE.md #131). Checked against real bytes (2026-11-15): read
 // little-endian, every GE Number in four real files stays within Korg's
 // 0000~0DFF; and "Run GE", fixed On for Programs per Korg's table, is set in
 // all 6,656 Programs of three real files.
-constexpr size_t kKarmaGeNumberOffset = 1814 + 4;
+constexpr size_t kKarmaGeNumberOffset = 1814;
 constexpr size_t kKarmaModuleStride = 744;
 constexpr size_t kKarmaRunGeRelativeOffset = 2108 - 1814;
 constexpr uint8_t kKarmaRunGeBit = 0x20;

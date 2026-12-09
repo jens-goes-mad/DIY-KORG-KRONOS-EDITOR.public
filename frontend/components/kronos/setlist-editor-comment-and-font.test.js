@@ -50,18 +50,18 @@ for (const size of FONT_SIZES) {
   check(`setting fontSize=${size} round-trips through decode()`, decodeSetlistComment(withSize).fontSize, size);
 }
 
-// CRITICAL: Font size shares byte+12 with Type+Color and byte+17 with
+// CRITICAL: Font size shares byte+24 with Type+Color and byte+29 with
 // Transpose/unexplained bits (docs/content/format/index.md §4.3) -- a font-size edit
 // must never clobber those other bits. Craft a record with arbitrary
 // non-zero values in exactly the bits Font size does NOT own, then
 // confirm they survive a font-size change untouched.
 const crafted = new Uint8Array(realRecord);
-crafted[12] = 0b00101101; // bits0-5 = arbitrary Type+Color, bits6-7 = 00 (S)
-crafted[17] = 0b11101011; // bits5-7 = arbitrary Transpose-low, bit4 = 0 (S), bits0-2 = arbitrary unexplained
+crafted[24] = 0b00101101; // bits0-5 = arbitrary Type+Color, bits6-7 = 00 (S)
+crafted[29] = 0b11101011; // bits5-7 = arbitrary Transpose-low, bit4 = 0 (S), bits0-2 = arbitrary unexplained
 const craftedEdited = encodeSetlistComment(crafted, { ...decodeSetlistComment(crafted), fontSize: "XL" });
-check("font-size edit preserves byte12's Type+Color bits (0-5)", craftedEdited[12] & 0x3f, crafted[12] & 0x3f);
-check("font-size edit preserves byte17's Transpose-low bits (5-7)", craftedEdited[17] & 0xe0, crafted[17] & 0xe0);
-check("font-size edit preserves byte17's unexplained bits (0-3)", craftedEdited[17] & 0x0f, crafted[17] & 0x0f);
+check("font-size edit preserves byte24's Type+Color bits (0-5)", craftedEdited[24] & 0x3f, crafted[24] & 0x3f);
+check("font-size edit preserves byte29's Transpose-low bits (5-7)", craftedEdited[29] & 0xe0, crafted[29] & 0xe0);
+check("font-size edit preserves byte29's unexplained bits (0-3)", craftedEdited[29] & 0x0f, crafted[29] & 0x0f);
 check("font-size edit actually changed fontSize to XL", decodeSetlistComment(craftedEdited).fontSize, "XL");
 
 const edited = encodeSetlistComment(realRecord, { ...decoded, comment: "short" });

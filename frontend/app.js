@@ -203,6 +203,10 @@ async function onDropEntry(source, target) {
 // until reported directly as an unexplained restriction -- see
 // PcgFile::copyProgramFrom()'s own doc comment).
 async function onDropProgram(source, target) {
+  if (source.external) {
+    await onDropExternalProgram(source, target);
+    return;
+  }
   if (source.datasetId === target.datasetId && source.bank === target.bank && source.number === target.number) return;
 
   const result = await window.copyProgram(
@@ -226,6 +230,26 @@ async function onDropProgram(source, target) {
   // Only the destination dataset's Programs table(s) can have changed -- a
   // copy never touches the source. Could be 0, 1, or both panes (e.g. both
   // pointed at the same destination dataset).
+  for (const pane of Object.values(panes)) {
+    if (pane.getCurrentDatasetId() === target.datasetId) await pane.refreshLibrary();
+  }
+}
+
+// A Program dragged in from an add-on (drag-and-drop.js's
+// makeExternalDragSource()): its registered handler does the write and
+// reports back; the destination's tables refresh like after a plain copy.
+async function onDropExternalProgram(source, target) {
+  const handler = externalDropHandlers.get(source.external);
+  if (!handler) {
+    showToast(`Nothing handles a drop from "${source.external}".`, { isError: true });
+    return;
+  }
+  const result = await handler(source, target);
+  if (!result.ok) {
+    showToast(result.error, { isError: true });
+    return;
+  }
+  showToast(result.message);
   for (const pane of Object.values(panes)) {
     if (pane.getCurrentDatasetId() === target.datasetId) await pane.refreshLibrary();
   }

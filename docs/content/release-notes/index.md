@@ -23,6 +23,13 @@ in the repo for that level of detail).
   into U-G didn't appear, with a "File not found" message. Saving now updates every
   checksum. **Open and save again any file you edited with an earlier version** before
   loading it on the Kronos.
+- **Fixed: copying, moving and resetting Programs, Combis and Set List slots moved 4 bytes
+  wrongly.** The app read every record 4 bytes too early, so a copied Program or Combi lost
+  its own last 4 bytes and changed the last 4 bytes of the record in front of it (writing
+  into a bank's first slot changed the bank's ID); a moved Set List slot carried half of its
+  name in the Set List data. Reading was not affected. Records are now read where the
+  Kronos puts them. If you copied, moved, sorted or reset entries with an earlier version,
+  check those entries on the Kronos.
 - **Fixed: Combis "Reset all entries"** stopped before the last slot (sometimes the one
   before it) when the bank had run out of blank Combis to copy from.
 - **Copying a Combi to another dataset**: one button per destination bank places all

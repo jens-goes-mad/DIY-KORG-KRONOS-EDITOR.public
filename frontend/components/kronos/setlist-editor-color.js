@@ -17,14 +17,14 @@
 // src/kronos/PcgFile.cpp's readSlotParams()/kSbk* constants for the C++
 // side of the same derivation.
 //
-// Color is a 4-bit field (1-based, 1..16) packed into byte +12's bits 2-5 --
+// Color is a 4-bit field (1-based, 1..16) packed into byte +24's bits 2-5 --
 // that byte is ALSO bit0 (isProgram) and bits6-7 (Font size's low 2 bits,
 // see setlist-editor-comment-and-font.js). Every read/write below masks to
 // exactly the bits Color owns, so this never clobbers isProgram, Font size,
 // or the still-unexplained bit1.
 export const RECORD_SIZE = 542; // SBK1 song record stride (docs/content/format/index.md §4.2), same as setlist-editor-comment-and-font.js
-const TYPE_COLOR_OFFSET = 12; // docs/content/format/index.md §4.3 -- bits2-5 are Color's own bits
-const COLOR_MASK = 0x3c; // bits 2-5 of +12
+const TYPE_COLOR_OFFSET = 24; // docs/content/format/index.md §4.3 -- bits2-5 are Color's own bits
+const COLOR_MASK = 0x3c; // bits 2-5 of +24
 
 function checkLength(bytes, fnName) {
   if (bytes.length !== RECORD_SIZE) {
@@ -38,7 +38,7 @@ export function decodeSlotColor(bytes) {
   return ((bytes[TYPE_COLOR_OFFSET] & COLOR_MASK) >> 2) + 1;
 }
 
-// Returns a NEW 542-byte Uint8Array: Color's own bits (byte +12, bits2-5)
+// Returns a NEW 542-byte Uint8Array: Color's own bits (byte +24, bits2-5)
 // set to `color` (1-based, clamped to 1..16), every other bit of that byte
 // (isProgram, Font size, the unexplained bit1) and every other byte
 // byte-identical to the input.

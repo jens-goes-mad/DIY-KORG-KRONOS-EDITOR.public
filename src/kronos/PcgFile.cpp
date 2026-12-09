@@ -178,54 +178,67 @@ std::vector<int> bankNumbersOf(std::optional<uint32_t> mask, int bankCount, size
     return numbers;
 }
 
-// A Set List record: 4-byte marker + 24-byte null-padded ASCII name.
+// Every bank chunk (SDB1, SBK1, PBK1/MBK1, CBK1, ...) starts with three
+// u32be -- record count, record size, bank ID -- and its records follow
+// (format doc §2.2): content size == 12 + count * size in every real file.
+// Reading from +8 instead (this project until 2026-12-09) framed every
+// record 4 bytes early, see STATE.md #131.
+constexpr size_t kBankHeaderSize = 12;
+
+// A Set List name record (SDB1): 24-byte null-padded ASCII name + a 4-byte
+// trailer -- `28 0f 01 00` on the Set List's own record, `1e 02 00 00` on
+// every slot (all 128, in every real file checked). Only the name is ever
+// written; the trailer stays.
 constexpr size_t kRecordSize = 28;
-constexpr size_t kMarkerSize = 4;
+constexpr size_t kNameLength = 24;
 
 std::string readRecordName(const uint8_t* data, size_t off, size_t end) {
     if (off + kRecordSize > end) return {};
-    const uint8_t* nameStart = data + off + kMarkerSize;
-    const uint8_t* nameEnd = data + off + kRecordSize;
+    const uint8_t* nameStart = data + off;
+    const uint8_t* nameEnd = data + off + kNameLength;
     const uint8_t* nul = std::find(nameStart, nameEnd, uint8_t{0});
     return std::string(reinterpret_cast<const char*>(nameStart), static_cast<size_t>(nul - nameStart));
 }
 
-// SBK1 per-Set-List block: a name/header record (kSbkHeaderSize bytes,
-// not re-parsed here -- SDB1 already gave us the name), followed by 128
-// song parameter records on a fixed stride. Offsets confirmed by diffing
-// setlist_test.PCG and test_1.PCG, files the project owner built
-// specifically to isolate one parameter per group of slots -- see
-// docs/content/format/index.md's "SBK1" section (§4.3-4.4).
+// SBK1 per-Set-List block, per Korg's SetList.txt ("Number Of Bytes =
+// 69416"): the Set List name (24 bytes), 128 slots of 542 bytes, then 16
+// bytes of Set List EQ / control-surface settings (69400-69415). A slot is
+// its name (0-23, the same text as SDB1's name record in every real file
+// checked), the performance params (24-29) and a 512-byte Comment (30).
+// Matches the offsets first found by diffing setlist_test.PCG and
+// test_1.PCG (docs/content/format/index.md §4.3-4.4) -- until 2026-12-09
+// this code read each slot 12 bytes late (a 40-byte "header" + records
+// framed 4 bytes early, STATE.md #131), so its "record" ran into the next
+// slot's name.
 //
-// +12 and +17 are each shared by two fields, and +13 by two more --
+// +24 and +29 are each shared by two fields, and +25 by two more --
 // Font size and Transpose are packed a few bits at a time into otherwise-
 // unrelated bytes (Type+Color, Bank), presumably because this format
 // predates spare bytes being cheap. Every mask below exists so reading
 // (or writing) one field never touches bits that belong to another.
-constexpr size_t kSbkHeaderSize = 40;
+constexpr size_t kSbkSetlistNameSize = 24;
+constexpr size_t kSbkTrailerSize = 16;
 constexpr size_t kSbkRecordSize = 542;
-constexpr size_t kSbkTypeColorOffset = 12;  // bits0-1: Type (0=Combi/1=Program/2=Song); bits2-5: (color-1); bits6-7: Font size low 2 bits
+constexpr size_t kSbkTypeColorOffset = 24;  // bits0-1: Type (0=Combi/1=Program/2=Song); bits2-5: (color-1); bits6-7: Font size low 2 bits
 constexpr uint8_t kSbkTypeMask = 0x03;           // bits 0-1 -- Performance Type, confirmed 2 bits wide via
                                                   // docs/external/KORG/SetList.txt (2026-08-08), not the single
                                                   // bit this project originally assumed -- see docs/content/format/index.md
 constexpr uint8_t kSbkTypeColorMask = 0x3F;      // bits 0-5 -- Type+Color's own bits
-constexpr uint8_t kSbkFontSizeLowMask = 0xC0;    // bits 6-7 of +12
-constexpr size_t kSbkBankOffset = 13;       // bits0-4: bank; bits5-7: Transpose high 3 bits
+constexpr uint8_t kSbkFontSizeLowMask = 0xC0;    // bits 6-7 of +24
+constexpr size_t kSbkBankOffset = 25;       // bits0-4: bank; bits5-7: Transpose high 3 bits
 constexpr uint8_t kSbkBankMask = 0x1F;           // bits 0-4 -- Bank's own bits
-constexpr uint8_t kSbkTransposeHighMask = 0xE0;  // bits 5-7 of +13
-constexpr size_t kSbkNumberOffset = 14;
-constexpr size_t kSbkHoldTimeOffset = 15;  // stored value = Hold Time + 1
-constexpr size_t kSbkVolumeOffset = 16;
-constexpr size_t kSbkFontTransposeOffset = 17;   // bit4: Font size high bit; bits5-7: Transpose low 3 bits; bit3 and bits0-2 still unexplained, see docs/content/format/index.md
-constexpr uint8_t kSbkFontSizeHighMask = 0x10;   // bit 4 of +17
-constexpr uint8_t kSbkTransposeLowMask = 0xE0;   // bits 5-7 of +17
-constexpr size_t kSbkCommentOffset = 18;
+constexpr uint8_t kSbkTransposeHighMask = 0xE0;  // bits 5-7 of +25
+constexpr size_t kSbkNumberOffset = 26;
+constexpr size_t kSbkHoldTimeOffset = 27;  // stored value = Hold Time + 1
+constexpr size_t kSbkVolumeOffset = 28;
+constexpr size_t kSbkFontTransposeOffset = 29;   // bit4: Font size high bit; bits5-7: Transpose low 3 bits; bit3 and bits0-2 still unexplained, see docs/content/format/index.md
+constexpr uint8_t kSbkFontSizeHighMask = 0x10;   // bit 4 of +29
+constexpr uint8_t kSbkTransposeLowMask = 0xE0;   // bits 5-7 of +29
+constexpr size_t kSbkCommentOffset = 30;
 // 512 bytes, confirmed via docs/external/KORG/SetList.txt (2026-08-08) --
-// NOT kSbkRecordSize-18(=524), this project's original assumption before
-// that source was available. The remaining 12 bytes at the very end of
-// each 542-byte song record (530..541) are not comment space -- same
-// width as the 12 unexplained bytes at the record's own start (+0..+11),
-// a symmetric shape this project doesn't have an explanation for yet.
+// the rest of the slot -- it runs to the slot's very end (30 + 512 = 542).
+// (Read 12 bytes late until 2026-12-09, the slot name's two halves looked
+// like 12 unexplained bytes at each end, STATE.md #131.)
 // Getting this wrong isn't just a decode inaccuracy: the encoder
 // (frontend/components/kronos/setlist-editor-comment-and-font.js) writes
 // into this same span, so a too-generous bound here risked a long comment overwriting
@@ -619,11 +632,11 @@ bool PcgFile::loadFromMemory(std::vector<uint8_t> data, std::string& error) {
     // Kronos), not just one -- see README.md for how this was derived by
     // searching the file for known song/Set List names.
     for (const auto& sdb : sdbChunks) {
-        if (sdb.contentStart + 8 > sdb.contentEnd) continue;
+        if (sdb.contentStart + kBankHeaderSize > sdb.contentEnd) continue;
 
         uint32_t numSetlists = readU32BE(&data[sdb.contentStart]);
         uint32_t bytesPerSetlist = readU32BE(&data[sdb.contentStart + 4]);
-        size_t setlistsStart = sdb.contentStart + 8;
+        size_t setlistsStart = sdb.contentStart + kBankHeaderSize;
 
         constexpr uint32_t kSongsPerSetlist = 128;  // 1 name record + 128 song records per Set List
         if (bytesPerSetlist != (kSongsPerSetlist + 1) * kRecordSize) continue;  // doesn't match the known layout
@@ -661,19 +674,19 @@ bool PcgFile::loadFromMemory(std::vector<uint8_t> data, std::string& error) {
     sbkSongsStart_.assign(setlists_.size(), static_cast<size_t>(-1));
 
     for (const auto& sbk : sbkChunks) {
-        if (sbk.contentStart + 8 > sbk.contentEnd) continue;
+        if (sbk.contentStart + kBankHeaderSize > sbk.contentEnd) continue;
 
         uint32_t numSetlists = readU32BE(&data[sbk.contentStart]);
         uint32_t bytesPerSetlist = readU32BE(&data[sbk.contentStart + 4]);
-        size_t setlistsStart = sbk.contentStart + 8;
+        size_t setlistsStart = sbk.contentStart + kBankHeaderSize;
 
         constexpr uint32_t kSongsPerSetlist = 128;
-        if (bytesPerSetlist != kSbkHeaderSize + kSongsPerSetlist * kSbkRecordSize) continue;
+        if (bytesPerSetlist != kSbkSetlistNameSize + kSongsPerSetlist * kSbkRecordSize + kSbkTrailerSize) continue;
         if (setlistsStart + static_cast<size_t>(bytesPerSetlist) * numSetlists > data.size()) continue;
 
         for (uint32_t s = 0; s < numSetlists && s < setlists_.size(); ++s) {
             size_t setlistOff = setlistsStart + static_cast<size_t>(s) * bytesPerSetlist;
-            size_t songsStart = setlistOff + kSbkHeaderSize;
+            size_t songsStart = setlistOff + kSbkSetlistNameSize;
 
             sbkSongsStart_[s] = songsStart;
 
@@ -715,11 +728,11 @@ bool PcgFile::loadFromMemory(std::vector<uint8_t> data, std::string& error) {
     for (size_t chunkIdx = 0; chunkIdx < cbkChunks.size(); ++chunkIdx) {
         const auto& chunk = cbkChunks[chunkIdx];
         const int bank = combiBankNumbers[chunkIdx];
-        if (chunk.contentStart + 8 > chunk.contentEnd) continue;
+        if (chunk.contentStart + kBankHeaderSize > chunk.contentEnd) continue;
 
         uint32_t numRecords = readU32BE(&data[chunk.contentStart]);
         uint32_t bytesPerRecord = readU32BE(&data[chunk.contentStart + 4]);
-        size_t recordsStart = chunk.contentStart + 8;
+        size_t recordsStart = chunk.contentStart + kBankHeaderSize;
 
         if (bytesPerRecord == 0) continue;
         if (recordsStart + static_cast<size_t>(bytesPerRecord) * numRecords > chunk.contentEnd) continue;
@@ -767,11 +780,11 @@ bool PcgFile::loadFromMemory(std::vector<uint8_t> data, std::string& error) {
     for (size_t chunkIdx = 0; chunkIdx < programBankChunks.size(); ++chunkIdx) {
         const auto& chunk = programBankChunks[chunkIdx];
         const int bank = programBankNumbers[chunkIdx];
-        if (chunk.contentStart + 8 > chunk.contentEnd) continue;
+        if (chunk.contentStart + kBankHeaderSize > chunk.contentEnd) continue;
 
         uint32_t numRecords = readU32BE(&data[chunk.contentStart]);
         uint32_t bytesPerRecord = readU32BE(&data[chunk.contentStart + 4]);
-        size_t recordsStart = chunk.contentStart + 8;
+        size_t recordsStart = chunk.contentStart + kBankHeaderSize;
 
         if (bytesPerRecord == 0) continue;
         if (recordsStart + static_cast<size_t>(bytesPerRecord) * numRecords > chunk.contentEnd) continue;
@@ -1159,7 +1172,7 @@ bool looksLikeEmptyCombiName(const std::string& name) {
 const char* const kVacatedCombiName = "- Init Combi -";
 
 void patchCombiNameToVacated(std::vector<uint8_t>& recordBytes) {
-    constexpr size_t kNameOffset = 4;
+    constexpr size_t kNameOffset = 0;
     constexpr size_t kNameLength = 24;
     static const std::string kVacatedName = kVacatedCombiName;
     for (size_t i = 0; i < kNameLength; ++i) {
@@ -2193,16 +2206,26 @@ std::optional<PcgFile::ProgramCopyError> PcgFile::copyProgramFrom(const PcgFile&
     const auto& srcLoc = src.programBankLocations_[static_cast<size_t>(srcBank)];
     if (srcNumber < 0 || static_cast<uint32_t>(srcNumber) >= srcLoc.numRecords) return ProgramCopyError::OutOfRange;
 
+    const size_t srcOff = srcLoc.recordsStart + static_cast<size_t>(srcNumber) * srcLoc.bytesPerRecord;
+    if (srcOff + srcLoc.bytesPerRecord > src.data_.size()) return ProgramCopyError::OutOfRange;
+    // A copy, not a view into src.data_: src may be *this, and the write
+    // below may not alias it.
+    const std::vector<uint8_t> record(src.data_.begin() + static_cast<long>(srcOff),
+                                      src.data_.begin() + static_cast<long>(srcOff + srcLoc.bytesPerRecord));
+    return placeProgramRecord(record, srcLoc.bankType, dstBank, dstNumber);
+}
+
+std::optional<PcgFile::ProgramCopyError> PcgFile::placeProgramRecord(const std::vector<uint8_t>& record,
+                                                                     ProgramBankType type, int dstBank,
+                                                                     int dstNumber) {
     if (dstBank < 0 || dstBank >= static_cast<int>(programBankLocations_.size())) return ProgramCopyError::OutOfRange;
     const auto& dstLoc = programBankLocations_[static_cast<size_t>(dstBank)];
     if (dstNumber < 0 || static_cast<uint32_t>(dstNumber) >= dstLoc.numRecords) return ProgramCopyError::OutOfRange;
 
-    if (srcLoc.bankType != dstLoc.bankType) return ProgramCopyError::BankTypeMismatch;
-    if (srcLoc.bytesPerRecord != dstLoc.bytesPerRecord) return ProgramCopyError::RecordSizeMismatch;
+    if (type != dstLoc.bankType) return ProgramCopyError::BankTypeMismatch;
+    if (record.size() != dstLoc.bytesPerRecord) return ProgramCopyError::RecordSizeMismatch;
 
-    const size_t srcOff = srcLoc.recordsStart + static_cast<size_t>(srcNumber) * srcLoc.bytesPerRecord;
     const size_t dstOff = dstLoc.recordsStart + static_cast<size_t>(dstNumber) * dstLoc.bytesPerRecord;
-    if (srcOff + srcLoc.bytesPerRecord > src.data_.size()) return ProgramCopyError::OutOfRange;
     if (dstOff + dstLoc.bytesPerRecord > data_.size()) return ProgramCopyError::OutOfRange;
 
     // Target slot already holds a *different* Program -- reject rather than
@@ -2217,8 +2240,7 @@ std::optional<PcgFile::ProgramCopyError> PcgFile::copyProgramFrom(const PcgFile&
     if (const ProgramInfo* target = findProgram(dstBank, dstNumber); target && !looksLikeEmptyProgramName(target->name))
         return ProgramCopyError::TargetSlotOccupied;
 
-    const uint8_t* srcRecord = &src.data_[srcOff];
-    writeIntoData(dstOff, srcRecord, dstLoc.bytesPerRecord);
+    writeIntoData(dstOff, record.data(), dstLoc.bytesPerRecord);
     refreshProgramInfo(dstBank, dstNumber);
 
     return std::nullopt;
@@ -2714,14 +2736,20 @@ bool PcgFile::putNameRecordBytes(int setlistIndex, int songIndex, const std::vec
     size_t nameOff = start + static_cast<size_t>(songIndex) * kRecordSize;
     if (nameOff + kRecordSize > data_.size()) return false;
 
-    // Only the 24-byte name field is written -- the record's 4-byte marker
-    // belongs to the SLOT, not to the content (docs/content/format/index.md
-    // §3.2): slot 0 of every Set List carries `28 0f 01 00` ("first song of
-    // a new Set List"), every other slot `1e 02 00 00` -- the same in every
-    // one of the 8 real backups with Set Lists checked 2026-10-11. Writing
-    // the whole record used to let a sort/move/copy carry slot 0's marker
-    // into another slot (and an ordinary one into slot 0).
-    writeIntoData(nameOff + kMarkerSize, bytes.data() + kMarkerSize, bytes.size() - kMarkerSize);
+    // Only the 24-byte name is written; the trailer stays (`1e 02 00 00` on
+    // every slot, see kRecordSize). Until 2026-12-09 records were read 4
+    // bytes early (STATE.md #131), which made the Set List record's own
+    // trailer `28 0f 01 00` look like a "slot 0 marker" that a whole-record
+    // write would have moved -- the reason this never writes all 28 bytes.
+    writeIntoData(nameOff, bytes.data(), kNameLength);
+    // The SBK1 slot carries the same name (bytes 0-23, see kSbkRecordSize);
+    // kept equal, as in every real file.
+    if (static_cast<size_t>(setlistIndex) < sbkSongsStart_.size() &&
+        sbkSongsStart_[static_cast<size_t>(setlistIndex)] != static_cast<size_t>(-1)) {
+        const size_t slotOff = sbkSongsStart_[static_cast<size_t>(setlistIndex)] +
+                               static_cast<size_t>(songIndex) * kSbkRecordSize;
+        if (slotOff + kNameLength <= data_.size()) writeIntoData(slotOff, bytes.data(), kNameLength);
+    }
 
     setlists_[static_cast<size_t>(setlistIndex)].songs[static_cast<size_t>(songIndex)].name =
         readRecordName(data_.data(), nameOff, data_.size());
@@ -2799,10 +2827,10 @@ bool PcgFile::resetSetlistSlots(int setlistIndex, const std::vector<int>& slots,
     }
 
     const std::vector<uint8_t> blankParams(kSbkRecordSize, 0);
-    // putNameRecordBytes() only writes bytes 4..27, so the marker bytes here
-    // are never used -- each slot keeps its own positional marker.
+    // putNameRecordBytes() only writes the 24-byte name, so the trailer
+    // bytes here are never used -- each slot keeps its own.
     std::vector<uint8_t> nameRecord(kRecordSize, 0);
-    std::copy_n(name.begin(), std::min(name.size(), kRecordSize - kMarkerSize), nameRecord.begin() + kMarkerSize);
+    std::copy_n(name.begin(), std::min(name.size(), kNameLength), nameRecord.begin());
 
     for (int i : slots) {
         if (!putSongRecordBytes(setlistIndex, i, blankParams)) return false;

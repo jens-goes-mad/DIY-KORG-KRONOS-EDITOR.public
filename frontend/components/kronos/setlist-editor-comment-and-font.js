@@ -10,32 +10,29 @@
 // file server, see its own comment) to develop/test this file in complete
 // isolation.
 //
-// Comment (offset +18, NUL-terminated ASCII, may contain literal \r\n) and
+// Comment (offset +30, NUL-terminated ASCII, may contain literal \r\n) and
 // Font size (below) are both CONFIRMED -- see docs/content/format/index.md §4.3-4.4 and
 // src/kronos/PcgFile.cpp's readSlotParams() for the C++ side of the same
 // derivation.
 //
 // Font size is 3 bits split across two bytes that are each ALSO used by a
-// different field: +12's top 2 bits (that byte's other bits are Type+
-// Color) and +17's bit 4 (that byte's other bits are Transpose's low 3
+// different field: +24's top 2 bits (that byte's other bits are Type+
+// Color) and +29's bit 4 (that byte's other bits are Transpose's low 3
 // bits, plus some still-unexplained ones). Every read/write below masks
 // to exactly the bits Font size owns -- clearing only those bits before
 // OR-ing in the new value -- so this component never clobbers Color,
 // Transpose, or anything else packed into the same bytes.
 export const RECORD_SIZE = 542; // SBK1 song record stride (docs/content/format/index.md §4.2)
-const TYPE_COLOR_OFFSET = 12; // docs/content/format/index.md §4.3 -- bits6-7 are Font size's low 2 bits
-const FONT_SIZE_LOW_MASK = 0xc0; // bits 6-7 of +12
-const FONT_TRANSPOSE_OFFSET = 17; // docs/content/format/index.md §4.3 -- bit4 is Font size's high bit
-const FONT_SIZE_HIGH_MASK = 0x10; // bit 4 of +17
-export const COMMENT_OFFSET = 18; // docs/content/format/index.md §4.3
+const TYPE_COLOR_OFFSET = 24; // docs/content/format/index.md §4.3 -- bits6-7 are Font size's low 2 bits
+const FONT_SIZE_LOW_MASK = 0xc0; // bits 6-7 of +24
+const FONT_TRANSPOSE_OFFSET = 29; // docs/content/format/index.md §4.3 -- bit4 is Font size's high bit
+const FONT_SIZE_HIGH_MASK = 0x10; // bit 4 of +29
+export const COMMENT_OFFSET = 30; // docs/content/format/index.md §4.3
 // Confirmed via docs/external/KORG/SetList.txt (2026-08-08) -- NOT
-// RECORD_SIZE - COMMENT_OFFSET (=524), this project's original assumption
-// before that source was available. The trailing 12 bytes of the record
-// (530..541) are NOT comment space -- see src/kronos/PcgFile.cpp's own
-// comment on the matching C++ constant for why this matters on write, not
-// just read: filling/writing past this bound risks clobbering whatever
-// those 12 bytes actually are. Exported (like RECORD_SIZE) so tests can
-// reference the real boundary instead of a magic number.
+// a guess: the Comment runs to the slot's very end (30 + 512 = 542, Korg's
+// SetList.txt; the record is the whole slot, its name in bytes 0-23).
+// Exported (like RECORD_SIZE) so tests can reference the real boundary
+// instead of a magic number.
 export const COMMENT_MAX_LENGTH = 512;
 
 export const FONT_SIZES = ["XS", "S", "M", "L", "XL"]; // UI display order (small to large)

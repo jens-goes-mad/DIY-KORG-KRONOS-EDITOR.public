@@ -562,6 +562,14 @@ public:
     std::optional<std::vector<uint8_t>> getProgramRecordBytesRaw(int datasetId, int bank, int number);
     bool putProgramRecordBytesRaw(int datasetId, int bank, int number, const std::vector<uint8_t>& bytes);
 
+    // NOT bound to JS either: copyProgram() for a record that comes from
+    // outside any open dataset (an optional add-on's own store) -- the same
+    // empty-slot / engine / record-size rules (PcgFile::placeProgramRecord())
+    // and the same editor lock as copyProgram(). Returns "" on success, else
+    // the same user-facing message copyProgram() would give.
+    std::string placeProgramRecordRaw(int datasetId, int bank, int number, const std::vector<uint8_t>& record,
+                                      kronos::ProgramBankType type);
+
     // Same "direct C++ caller" reasoning as the Raw pair above -- main.cpp's
     // own quit-confirmation guard (2026-08-26, see STATE.md) needs to ask
     // "is there ANYTHING unsaved, across every open dataset, in any pane of

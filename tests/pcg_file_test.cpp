@@ -64,21 +64,21 @@ void pushZeros(std::vector<uint8_t>& v, size_t n) { v.insert(v.end(), n, uint8_t
 void pushNameRecord(std::vector<uint8_t>& v, const std::string& name, size_t totalSize) {
     size_t start = v.size();
     pushZeros(v, totalSize);
-    for (size_t i = 0; i < name.size() && i + 4 < totalSize; ++i) v[start + 4 + i] = static_cast<uint8_t>(name[i]);
+    for (size_t i = 0; i < name.size() && i < totalSize; ++i) v[start + i] = static_cast<uint8_t>(name[i]);
 }
 
-// One CBK1 Combi record: name at offset+4 (same shape as PBK1), plus a
+// One CBK1 Combi record: name at offset 0 (same shape as PBK1), plus a
 // couple of Timbre-to-Program references at the confirmed fixed stride
 // (docs/content/format/index.md's "Combi Timbre references" section) -- byte0=number,
 // byte1=rawBankCode, byte2's top 3 bits=status. Timbres 0 and 1 are set
 // here; every other Timbre (2..15) stays all-zero, matching a genuinely
 // unassigned Timbre (isDefault=true).
-constexpr size_t kTimbreBaseOffset = 4806;
+constexpr size_t kTimbreBaseOffset = 4802;
 constexpr size_t kTimbreStride = 188;
 
 std::vector<uint8_t> makeCbkCombiRecord(const std::string& name, size_t totalSize) {
     std::vector<uint8_t> rec(totalSize, 0);
-    for (size_t i = 0; i < name.size() && 4 + i < totalSize; ++i) rec[4 + i] = static_cast<uint8_t>(name[i]);
+    for (size_t i = 0; i < name.size() && i < totalSize; ++i) rec[i] = static_cast<uint8_t>(name[i]);
     rec[kTimbreBaseOffset] = 5;                                   // Timbre 0 -> Program number 5
     rec[kTimbreBaseOffset + 1] = 1;                               // Timbre 0 -> raw bank code 1 (INT-B)
     rec[kTimbreBaseOffset + 2] = static_cast<uint8_t>(1 << 5);     // status Internal
@@ -137,15 +137,15 @@ std::vector<uint8_t> makeSbkSongRecord(bool isProgram, int bank, int number, int
     uint8_t fontTransposeByte =
         static_cast<uint8_t>((garbageLow4 & 0x0F) | ((fontSizeValue & 0x04) ? 0x10 : 0x00) | (fontLow3 << 5));
 
-    rec[12] = typeColor;
-    rec[13] = bankByte;
-    rec[14] = static_cast<uint8_t>(number);
-    rec[15] = static_cast<uint8_t>(holdTime + 1);
-    rec[16] = static_cast<uint8_t>(volume);
-    rec[17] = fontTransposeByte;
+    rec[24] = typeColor;  // Korg SetList.txt slot offsets (the slot name is 0-23)
+    rec[25] = bankByte;
+    rec[26] = static_cast<uint8_t>(number);
+    rec[27] = static_cast<uint8_t>(holdTime + 1);
+    rec[28] = static_cast<uint8_t>(volume);
+    rec[29] = fontTransposeByte;
 
-    for (size_t i = 0; i < comment.size() && 18 + i < rec.size() - 1; ++i) {
-        rec[18 + i] = static_cast<uint8_t>(comment[i]);
+    for (size_t i = 0; i < comment.size() && 30 + i < rec.size() - 1; ++i) {
+        rec[30 + i] = static_cast<uint8_t>(comment[i]);
     }
     return rec;
 }
@@ -158,7 +158,8 @@ std::vector<uint8_t> makeSbkSongRecord(bool isProgram, int bank, int number, int
 std::vector<uint8_t> buildSyntheticPcgFile() {
     constexpr uint32_t kSongsPerSetlist = 128;
     constexpr size_t kRecordSize = 28;      // SDB1 name-record stride
-    constexpr size_t kSbkHeaderSize = 40;
+    constexpr size_t kSbkSetlistNameSize = 24;  // Korg SetList.txt: name, 128 slots, 16-byte trailer
+    constexpr size_t kSbkTrailerSize = 16;
     constexpr size_t kSbkRecordSize = 542;
     constexpr size_t kBankRecordSize = 32;  // PBK1 record stride for this test (real files use ~4960)
 
@@ -175,6 +176,7 @@ std::vector<uint8_t> buildSyntheticPcgFile() {
     std::vector<uint8_t> sdb1;
     pushU32BE(sdb1, 2);                                     // numSetlists
     pushU32BE(sdb1, (kSongsPerSetlist + 1) * kRecordSize);  // bytesPerSetlist
+    pushU32BE(sdb1, 0);  // bank ID (format doc §2.2)
     pushNameRecord(sdb1, "Test Setlist", kRecordSize);
     pushNameRecord(sdb1, "Song Zero", kRecordSize);
     pushNameRecord(sdb1, "Song One", kRecordSize);
@@ -191,8 +193,9 @@ std::vector<uint8_t> buildSyntheticPcgFile() {
     // this with setlist 0's song 0 and confirms the old content is gone.
     std::vector<uint8_t> sbk1;
     pushU32BE(sbk1, 2);  // numSetlists
-    pushU32BE(sbk1, static_cast<uint32_t>(kSbkHeaderSize + kSongsPerSetlist * kSbkRecordSize));  // bytesPerSetlist
-    pushZeros(sbk1, kSbkHeaderSize);
+    pushU32BE(sbk1, static_cast<uint32_t>(kSbkSetlistNameSize + kSongsPerSetlist * kSbkRecordSize + kSbkTrailerSize));  // bytesPerSetlist
+    pushU32BE(sbk1, 0);  // bank ID (format doc §2.2)
+    pushZeros(sbk1, kSbkSetlistNameSize);
     auto song0 = makeSbkSongRecord(/*isProgram=*/true, /*bank=*/1, /*number=*/0, /*color=*/1, /*holdTime=*/4,
                                     /*volume=*/100, /*fontSizeValue=*/3, /*transpose=*/-5,
                                     /*garbageLow4=*/0x0B, "Hello test");
@@ -202,12 +205,14 @@ std::vector<uint8_t> buildSyntheticPcgFile() {
     sbk1.insert(sbk1.end(), song0.begin(), song0.end());
     sbk1.insert(sbk1.end(), song1.begin(), song1.end());
     for (uint32_t k = 2; k < kSongsPerSetlist; ++k) pushZeros(sbk1, kSbkRecordSize);
-    pushZeros(sbk1, kSbkHeaderSize);
+    pushZeros(sbk1, kSbkTrailerSize);
+    pushZeros(sbk1, kSbkSetlistNameSize);
     auto gigSong0 = makeSbkSongRecord(/*isProgram=*/true, /*bank=*/1, /*number=*/1, /*color=*/2, /*holdTime=*/2,
                                        /*volume=*/60, /*fontSizeValue=*/0, /*transpose=*/0,
                                        /*garbageLow4=*/0x00, "should be overwritten");
     sbk1.insert(sbk1.end(), gigSong0.begin(), gigSong0.end());
     for (uint32_t k = 1; k < kSongsPerSetlist; ++k) pushZeros(sbk1, kSbkRecordSize);
+    pushZeros(sbk1, kSbkTrailerSize);
 
     // PBK1 bank 0: records 0 and 1 byte-identical (a duplicate pair), record
     // 2 unique -- exercises findDuplicatePrograms(). Records 3 and 4 are
@@ -217,24 +222,26 @@ std::vector<uint8_t> buildSyntheticPcgFile() {
     std::vector<uint8_t> pbk1BankA;
     pushU32BE(pbk1BankA, 5);  // numRecords
     pushU32BE(pbk1BankA, static_cast<uint32_t>(kBankRecordSize));  // bytesPerRecord
+    pushU32BE(pbk1BankA, 0);  // bank ID (format doc §2.2)
     pushNameRecord(pbk1BankA, "Test Program A", kBankRecordSize);
     pushNameRecord(pbk1BankA, "Test Program A", kBankRecordSize);  // byte-exact duplicate of the record above
     pushNameRecord(pbk1BankA, "Unique Program", kBankRecordSize);
     pushZeros(pbk1BankA, kBankRecordSize);  // record 3 -- empty
     size_t record4Start = pbk1BankA.size();
     pushZeros(pbk1BankA, kBankRecordSize);  // record 4 -- empty
-    // Differ from record 3 in a byte outside the name field (offset 4..28,
-    // see pushNameRecord()) -- both still decode to an empty name, but two
+    // Differ from record 3 in a byte outside the name field (the record's
+    // last byte; the name is 0..23) -- both still decode to an empty name, but two
     // byte-IDENTICAL empty records would otherwise register as a spurious
     // second duplicate pair, breaking the "exactly one duplicate group"
     // check below.
-    pbk1BankA[record4Start] = 0xFF;
+    pbk1BankA[record4Start + kBankRecordSize - 1] = 0xFF;
 
     // PBK1 bank 1: two distinct records -- number 0 is what both song slots
     // above reference.
     std::vector<uint8_t> pbk1BankB;
     pushU32BE(pbk1BankB, 2);  // numRecords
     pushU32BE(pbk1BankB, static_cast<uint32_t>(kBankRecordSize));  // bytesPerRecord
+    pushU32BE(pbk1BankB, 0);  // bank ID (format doc §2.2)
     pushNameRecord(pbk1BankB, "Bank1 Program0", kBankRecordSize);
     pushNameRecord(pbk1BankB, "Bank1 Program1", kBankRecordSize);
 
@@ -244,6 +251,7 @@ std::vector<uint8_t> buildSyntheticPcgFile() {
     std::vector<uint8_t> cbk1BankA;
     pushU32BE(cbk1BankA, 1);  // numRecords
     pushU32BE(cbk1BankA, static_cast<uint32_t>(kCombiRecordSize));  // bytesPerRecord
+    pushU32BE(cbk1BankA, 0);  // bank ID (format doc §2.2)
     auto combi0 = makeCbkCombiRecord("Test Combi", kCombiRecordSize);
     cbk1BankA.insert(cbk1BankA.end(), combi0.begin(), combi0.end());
 
@@ -297,7 +305,7 @@ std::vector<uint8_t> buildSyntheticPcgFile() {
 void testDecodeProgramFields() {
     std::vector<uint8_t> record(32, 0);
     const std::string name = "Padded Name";
-    for (size_t i = 0; i < name.size(); ++i) record[4 + i] = static_cast<uint8_t>(name[i]);
+    for (size_t i = 0; i < name.size(); ++i) record[i] = static_cast<uint8_t>(name[i]);
     // bytes 4+name.size() .. 27 stay 0 (NUL padding) -- decodeProgramFields
     // must trim that padding, not include it in the returned name.
 
@@ -313,15 +321,15 @@ void testDecodeProgramFields() {
     CHECK_EQ(shortFields.name, std::string(), "decodeProgramFields on a truncated record yields an empty name");
     CHECK_EQ(shortFields.exiAlgorithmType, 0, "a too-short record leaves exiAlgorithmType at its default (0/Off)");
 
-    // exiAlgorithmType reads a plain byte at file offset 2861 (confirmed --
+    // exiAlgorithmType reads a plain byte at file offset 2857 (confirmed --
     // see ProgramFields::exiAlgorithmType's own doc comment) -- a synthetic
     // check here that the right BYTE is read, real-file ground truth (the
     // checked-in Init-Program-*.raw templates) covered separately below in
     // testExiAlgorithmTypeRealTemplates().
     std::vector<uint8_t> withAlgo(2862, 0);
-    withAlgo[2861] = 2;  // AL-1
+    withAlgo[2857] = 2;  // AL-1
     kronos::ProgramFields algoFields = kronos::decodeProgramFields(withAlgo.data(), withAlgo.size(), 0, 0);
-    CHECK_EQ(algoFields.exiAlgorithmType, 2, "decodeProgramFields reads Algorithm Type from file offset 2861");
+    CHECK_EQ(algoFields.exiAlgorithmType, 2, "decodeProgramFields reads Algorithm Type from file offset 2857");
 }
 
 // classifyMultisampleBankUuid() against the UUID forms KRONOS_MIDI_SysEx.txt
@@ -356,7 +364,7 @@ void testMultisampleBankReferences() {
     CHECK_EQ(static_cast<int>(init.size()), 4960, "Init-Program-HD1.raw is a real 4960-byte Program record");
     if (init.size() != 4960) return;
 
-    constexpr size_t kMode = 2562, kOsc1 = 2778, kOsc2 = 3244, kStride = 22;
+    constexpr size_t kMode = 2558, kOsc1 = 2774, kOsc2 = 3240, kStride = 22;
     CHECK_EQ(static_cast<int>(init[kMode] & 0x07), 0, "Init HD-1 Program is Single mode");
     CHECK_EQ(static_cast<int>(init[kOsc1] & 0x03), 1, "Init HD-1 OSC1 Zone1 MS Type is Multisample");
     CHECK(kronos::classifyMultisampleBankUuid(&init[kOsc1 + 1]) == MultisampleBankKind::Rom);
@@ -619,7 +627,7 @@ void testDecodeKarma() {
 void testDecodeCombiFields() {
     std::vector<uint8_t> record(kTimbreBaseOffset + kTimbreStride * 16, 0);
     const std::string name = "Combi Name";
-    for (size_t i = 0; i < name.size(); ++i) record[4 + i] = static_cast<uint8_t>(name[i]);
+    for (size_t i = 0; i < name.size(); ++i) record[i] = static_cast<uint8_t>(name[i]);
     record[kTimbreBaseOffset] = 42;                             // Timbre 0 -> Program number 42
     record[kTimbreBaseOffset + 1] = 3;                          // Timbre 0 -> raw bank code 3
     record[kTimbreBaseOffset + 2] = static_cast<uint8_t>((3 << 5) | 16);  // status External, MIDI channel Global
@@ -674,6 +682,7 @@ std::vector<uint8_t> buildNoSetlistsPcgFile() {
     std::vector<uint8_t> pbk1BankA;
     pushU32BE(pbk1BankA, 2);  // numRecords
     pushU32BE(pbk1BankA, static_cast<uint32_t>(kBankRecordSize));  // bytesPerRecord
+    pushU32BE(pbk1BankA, 0);  // bank ID (format doc §2.2)
     pushNameRecord(pbk1BankA, "No Setlist Program 0", kBankRecordSize);
     pushNameRecord(pbk1BankA, "No Setlist Program 1", kBankRecordSize);
 
@@ -681,6 +690,7 @@ std::vector<uint8_t> buildNoSetlistsPcgFile() {
     std::vector<uint8_t> cbk1BankA;
     pushU32BE(cbk1BankA, 1);  // numRecords
     pushU32BE(cbk1BankA, static_cast<uint32_t>(kCombiRecordSize));  // bytesPerRecord
+    pushU32BE(cbk1BankA, 0);  // bank ID (format doc §2.2)
     auto combi0 = makeCbkCombiRecord("No Setlist Combi", kCombiRecordSize);
     cbk1BankA.insert(cbk1BankA.end(), combi0.begin(), combi0.end());
 
@@ -890,6 +900,39 @@ void testPcgFileEndToEnd() {
         auto outOfRange = pcg.copyProgramFrom(pcg, 99, 0, 0, 3);
         CHECK(outOfRange.has_value());
         if (outOfRange) CHECK(*outOfRange == kronos::PcgFile::ProgramCopyError::OutOfRange);
+
+        // placeProgramRecord(): copyProgramFrom()'s write half, for a record
+        // from outside any open file -- same rules, same errors, whole record.
+        // A fresh load: bank 0 slot 3 is empty there (the copies above filled it).
+        {
+            using E = kronos::PcgFile::ProgramCopyError;
+            kronos::PcgFile fresh;
+            std::string loadError;
+            CHECK(fresh.loadFromMemory(buildSyntheticPcgFile(), loadError));
+            const size_t recordSize = fresh.programRecordBytes(0, 3)->size();  // buildSyntheticPcgFile(): 32
+            std::vector<uint8_t> outside(recordSize, 0);
+            const std::string outsideName = "From Outside";
+            std::copy(outsideName.begin(), outsideName.end(), outside.begin());
+            outside.back() = 0x5a;  // the record's last byte travels too (STATE #131)
+            const auto neighbourBefore = fresh.programRecordBytes(0, 4);
+            const auto editsBefore = fresh.editCount();
+
+            auto e = fresh.placeProgramRecord(outside, kronos::ProgramBankType::Exi, 0, 3);
+            CHECK(e && *e == E::BankTypeMismatch);
+            e = fresh.placeProgramRecord(std::vector<uint8_t>(recordSize - 1, 0), kronos::ProgramBankType::Hd1, 0, 3);
+            CHECK(e && *e == E::RecordSizeMismatch);
+            e = fresh.placeProgramRecord(outside, kronos::ProgramBankType::Hd1, 0, 0);
+            CHECK(e && *e == E::TargetSlotOccupied);
+            e = fresh.placeProgramRecord(outside, kronos::ProgramBankType::Hd1, 0, 99);
+            CHECK(e && *e == E::OutOfRange);
+            CHECK_EQ(fresh.editCount(), editsBefore, "rejected placements write nothing");
+
+            e = fresh.placeProgramRecord(outside, kronos::ProgramBankType::Hd1, 0, 3);
+            CHECK(!e);
+            CHECK_EQ(fresh.decodeProgram(0, 3)->name, outsideName, "placeProgramRecord(): the slot decodes as the new Program");
+            CHECK(fresh.programRecordBytes(0, 3) == outside);
+            CHECK(fresh.programRecordBytes(0, 4) == neighbourBefore);  // the next record is untouched
+        }
     }
 
     // Combis: one synthetic CBK1 record with real Timbres 0/1 and 14
@@ -1054,14 +1097,14 @@ void testPcgFileEndToEnd() {
         CHECK(bytes0.has_value());
         if (bytes0) {
             CHECK_EQ(bytes0->size(), static_cast<size_t>(542), "songRecordBytes() returns one full 542-byte record");
-            CHECK_EQ((*bytes0)[16], static_cast<uint8_t>(100), "songRecordBytes() byte+16 is song 0's Volume (100)");
-            CHECK_EQ(std::string(reinterpret_cast<const char*>(bytes0->data() + 18)), std::string("Hello test"),
+            CHECK_EQ((*bytes0)[28], static_cast<uint8_t>(100), "songRecordBytes() byte+28 is song 0's Volume (100)");
+            CHECK_EQ(std::string(reinterpret_cast<const char*>(bytes0->data() + 30)), std::string("Hello test"),
                      "songRecordBytes() byte+18.. is song 0's Comment");
 
             // Round-trip: flip the raw Volume byte only, leave everything
             // else (incl. Comment) untouched, write it back.
             auto edited = *bytes0;
-            edited[16] = 42;
+            edited[28] = 42;
             bool wrote = pcg.putSongRecordBytes(0, 0, edited);
             CHECK(wrote);
             CHECK_EQ(pcg.setlists()[0].songs[0].params.volume, 42,
@@ -1090,7 +1133,7 @@ void testPcgFileEndToEnd() {
             CHECK_EQ(pcg.setlists()[0].songs[0].instrumentName, std::string("Bank1 Program0"),
                      "instrumentName resolves correctly before any repoint");
             auto repointed = *bytes0;
-            repointed[14] = 1;  // number -> 1 ("Bank1 Program1"), bank stays 1
+            repointed[26] = 1;  // number -> 1 ("Bank1 Program1"), bank stays 1
             CHECK(pcg.putSongRecordBytes(0, 0, repointed));
             CHECK_EQ(pcg.setlists()[0].songs[0].instrumentName, std::string("Bank1 Program1"),
                      "putSongRecordBytes() re-resolves instrumentName after a bank/number change");
@@ -1121,13 +1164,13 @@ void testPcgFileEndToEnd() {
         CHECK(name0.has_value());
         if (name0) {
             CHECK_EQ(name0->size(), static_cast<size_t>(28), "nameRecordBytes() returns one full 28-byte record");
-            CHECK_EQ(std::string(reinterpret_cast<const char*>(name0->data() + 4)), std::string("Song Zero"),
-                     "nameRecordBytes() byte+4.. is the record's name");
+            CHECK_EQ(std::string(reinterpret_cast<const char*>(name0->data())), std::string("Song Zero"),
+                     "nameRecordBytes() byte 0.. is the record's name");
         }
         auto name1 = pcg.nameRecordBytes(0, 1);
         CHECK(name1.has_value());
         if (name1) {
-            CHECK_EQ(std::string(reinterpret_cast<const char*>(name1->data() + 4)), std::string("Song One"),
+            CHECK_EQ(std::string(reinterpret_cast<const char*>(name1->data())), std::string("Song One"),
                      "nameRecordBytes() for song 1");
         }
 
@@ -1211,7 +1254,7 @@ void testPcgFileEndToEnd() {
         // mutated fixture (hygiene, matching this file's existing pattern).
         std::vector<uint8_t> restoreName(28, 0);
         const std::string oldSongName = "Old Song";
-        std::copy(oldSongName.begin(), oldSongName.end(), restoreName.begin() + 4);
+        std::copy(oldSongName.begin(), oldSongName.end(), restoreName.begin());
         CHECK(pcg.putNameRecordBytes(1, 0, restoreName));
         auto restoredParams = makeSbkSongRecord(/*isProgram=*/true, /*bank=*/1, /*number=*/1, /*color=*/2,
                                                   /*holdTime=*/2, /*volume=*/60, /*fontSizeValue=*/0, /*transpose=*/0,
@@ -1225,13 +1268,13 @@ void testPcgFileEndToEnd() {
     }
 
     // copySetlist() with a slot list, compactSetlist(), and the name
-    // record's 4-byte marker staying with its SLOT (2026-10-11). Setlist 1
+    // record's 4-byte trailer (after the 24-byte name) staying with its SLOT. Setlist 1
     // is back to [Old Song, empty, ...]; setlist 0 is [Song Zero, Song One,
     // empty, ...].
     {
-        auto markerOf = [&](int setlist, int slot) {
+        auto markerOf = [&](int setlist, int slot) {  // the trailer, bytes 24-27
             auto bytes = pcg.nameRecordBytes(setlist, slot);
-            return bytes ? std::vector<uint8_t>(bytes->begin(), bytes->begin() + 4) : std::vector<uint8_t>{};
+            return bytes ? std::vector<uint8_t>(bytes->begin() + 24, bytes->end()) : std::vector<uint8_t>{};
         };
         const auto marker0 = markerOf(1, 0);
         const auto marker1 = markerOf(1, 1);
@@ -1244,11 +1287,11 @@ void testPcgFileEndToEnd() {
         const std::vector<int> badSlot = {1, 999};
         CHECK(!pcg.copySetlist(0, 1, &badSlot));
 
-        // A name write never changes the slot's marker.
+        // A name write never changes the slot's trailer.
         std::vector<uint8_t> foreign(28, 0);
-        foreign[0] = foreign[1] = foreign[2] = foreign[3] = 0xff;
+        foreign[24] = foreign[25] = foreign[26] = foreign[27] = 0xff;
         const std::string tmp = "Marker Test";
-        std::copy(tmp.begin(), tmp.end(), foreign.begin() + 4);
+        std::copy(tmp.begin(), tmp.end(), foreign.begin());
         CHECK(pcg.putNameRecordBytes(1, 1, foreign));
         CHECK_EQ(pcg.setlists()[1].songs[1].name, tmp, "putNameRecordBytes() writes the name");
         CHECK(markerOf(1, 1) == marker1);
@@ -1256,7 +1299,7 @@ void testPcgFileEndToEnd() {
         // Compact: [Old Song, Marker Test] is already compact.
         CHECK_EQ(pcg.compactSetlist(1), 0, "compactSetlist(): nothing to move");
         // Blank slot 0 -> [empty, Marker Test]; compacting moves it up, and
-        // slot 0 keeps slot 0's marker, slot 1 its own.
+        // slot 0 keeps slot 0's trailer, slot 1 its own.
         std::vector<uint8_t> emptyName(28, 0);
         CHECK(pcg.putNameRecordBytes(1, 0, emptyName));
         CHECK_EQ(pcg.compactSetlist(1), 1, "compactSetlist(): one song moved");
@@ -1270,7 +1313,7 @@ void testPcgFileEndToEnd() {
         // Restore setlist 1 to [Old Song, empty, ...].
         std::vector<uint8_t> restoreName(28, 0);
         const std::string oldSongName = "Old Song";
-        std::copy(oldSongName.begin(), oldSongName.end(), restoreName.begin() + 4);
+        std::copy(oldSongName.begin(), oldSongName.end(), restoreName.begin());
         CHECK(pcg.putNameRecordBytes(1, 0, restoreName));
         auto restoredParams = makeSbkSongRecord(/*isProgram=*/true, /*bank=*/1, /*number=*/1, /*color=*/2,
                                                   /*holdTime=*/2, /*volume=*/60, /*fontSizeValue=*/0, /*transpose=*/0,
@@ -1282,12 +1325,12 @@ void testPcgFileEndToEnd() {
     }
 
     // resetSetlistSlots() (Reset entry / Reset entries, 2026-10-11): blank
-    // params + the given name, the slot's marker untouched; all-or-nothing on
+    // params + the given name, the slot's trailer untouched; all-or-nothing on
     // a bad index. Setlist 1 is [Old Song, empty, ...] again.
     {
-        auto markerOf = [&](int setlist, int slot) {
+        auto markerOf = [&](int setlist, int slot) {  // the trailer, bytes 24-27
             auto bytes = pcg.nameRecordBytes(setlist, slot);
-            return bytes ? std::vector<uint8_t>(bytes->begin(), bytes->begin() + 4) : std::vector<uint8_t>{};
+            return bytes ? std::vector<uint8_t>(bytes->begin() + 24, bytes->end()) : std::vector<uint8_t>{};
         };
         const auto marker0 = markerOf(1, 0);
         const auto paramsBefore = pcg.songRecordBytes(1, 0);
@@ -1300,7 +1343,14 @@ void testPcgFileEndToEnd() {
         CHECK(pcg.resetSetlistSlots(1, {0, 1}, "- Init Setlist -"));
         CHECK_EQ(pcg.setlists()[1].songs[0].name, std::string("- Init Setlist -"), "resetSetlistSlots(): name written");
         CHECK_EQ(pcg.setlists()[1].songs[1].name, std::string("- Init Setlist -"), "resetSetlistSlots(): every listed slot");
-        CHECK(pcg.songRecordBytes(1, 0) == std::vector<uint8_t>(542, 0));
+        {
+            // Blank params; the SBK1 slot's own name copy (bytes 0-23) carries
+            // the new name, the same as SDB1's (Korg SetList.txt, STATE #131).
+            std::vector<uint8_t> expected(542, 0);
+            const std::string resetName = "- Init Setlist -";
+            std::copy(resetName.begin(), resetName.end(), expected.begin());
+            CHECK(pcg.songRecordBytes(1, 0) == expected);
+        }
         CHECK(pcg.setlists()[1].songs[0].comment.empty());
         CHECK(markerOf(1, 0) == marker0);
 
@@ -1314,7 +1364,7 @@ void testPcgFileEndToEnd() {
         // Restore setlist 1 to [Old Song, empty, ...].
         std::vector<uint8_t> restoreName(28, 0);
         const std::string oldSongName = "Old Song";
-        std::copy(oldSongName.begin(), oldSongName.end(), restoreName.begin() + 4);
+        std::copy(oldSongName.begin(), oldSongName.end(), restoreName.begin());
         CHECK(pcg.putNameRecordBytes(1, 0, restoreName));
         CHECK(pcg.putSongRecordBytes(1, 0, *paramsBefore));
         CHECK(pcg.putNameRecordBytes(1, 1, std::vector<uint8_t>(28, 0)));
@@ -1372,7 +1422,7 @@ void testPcgFileEndToEnd() {
             if (nameBytes) {
                 static const std::string kMarker = "- Init Setlist -";
                 for (size_t i = 0; i < 24; ++i) {
-                    (*nameBytes)[4 + i] = i < kMarker.size() ? static_cast<uint8_t>(kMarker[i]) : 0;
+                    (*nameBytes)[i] = i < kMarker.size() ? static_cast<uint8_t>(kMarker[i]) : 0;
                 }
                 CHECK(pcg.putNameRecordBytes(0, 2, *nameBytes));
             }
@@ -1637,9 +1687,9 @@ void testResolveDuplicates() {
             auto bytes = pcg.songRecordBytes(0, 2);
             CHECK(bytes.has_value());
             if (bytes) {
-                (*bytes)[12] |= 0x01;  // Type bits0-1 = 1 (Program) -- see docs/content/format/index.md §4.3
-                (*bytes)[13] = 0;      // bank 0 (low 5 bits of byte+13)
-                (*bytes)[14] = 1;      // number 1
+                (*bytes)[24] |= 0x01;  // Type bits0-1 = 1 (Program) -- see docs/content/format/index.md §4.3
+                (*bytes)[25] = 0;      // bank 0 (low 5 bits of byte+25)
+                (*bytes)[26] = 1;      // number 1
                 CHECK(pcg.putSongRecordBytes(0, 2, *bytes));
             }
         }
@@ -1814,9 +1864,9 @@ void testResolveDuplicatesConsolidateDifferentContent() {
         auto bytes = pcg.songRecordBytes(0, 2);
         CHECK(bytes.has_value());
         if (bytes) {
-            (*bytes)[12] |= 0x01;  // Type bits0-1 = 1 (Program)
-            (*bytes)[13] = 0;      // bank 0
-            (*bytes)[14] = 2;      // number 2
+            (*bytes)[24] |= 0x01;  // Type bits0-1 = 1 (Program)
+            (*bytes)[25] = 0;      // bank 0
+            (*bytes)[26] = 2;      // number 2
             CHECK(pcg.putSongRecordBytes(0, 2, *bytes));
         }
     }
@@ -1882,9 +1932,9 @@ void testResetProgram() {
             auto bytes = pcg.songRecordBytes(0, 2);
             CHECK(bytes.has_value());
             if (bytes) {
-                (*bytes)[12] |= 0x01;  // Type bits0-1 = 1 (Program) -- see docs/content/format/index.md §4.3
-                (*bytes)[13] = 0;      // bank 0
-                (*bytes)[14] = 0;      // number 0
+                (*bytes)[24] |= 0x01;  // Type bits0-1 = 1 (Program) -- see docs/content/format/index.md §4.3
+                (*bytes)[25] = 0;      // bank 0
+                (*bytes)[26] = 0;      // number 0
                 CHECK(pcg.putSongRecordBytes(0, 2, *bytes));
             }
         }
@@ -2012,9 +2062,9 @@ void testProgramSwap() {
             auto bytes = pcg.songRecordBytes(0, 2);
             CHECK(bytes.has_value());
             if (bytes) {
-                (*bytes)[12] |= 0x01;  // Type bits0-1 = 1 (Program)
-                (*bytes)[13] = 0;      // bank 0
-                (*bytes)[14] = 0;      // number 0
+                (*bytes)[24] |= 0x01;  // Type bits0-1 = 1 (Program)
+                (*bytes)[25] = 0;      // bank 0
+                (*bytes)[26] = 0;      // number 0
                 CHECK(pcg.putSongRecordBytes(0, 2, *bytes));
             }
         }
@@ -2114,7 +2164,8 @@ std::vector<uint8_t> buildProgramMoveFixture(
     const std::vector<std::string>& bank0Names = {"Program 0", "Program A", "Program B", "Program C", "Program D"}) {
     constexpr uint32_t kSongsPerSetlist = 128;
     constexpr size_t kRecordSize = 28;
-    constexpr size_t kSbkHeaderSize = 40;
+    constexpr size_t kSbkSetlistNameSize = 24;  // Korg SetList.txt: name, 128 slots, 16-byte trailer
+    constexpr size_t kSbkTrailerSize = 16;
     constexpr size_t kSbkRecordSize = 542;
     constexpr size_t kBankRecordSize = 32;
     const size_t kCombiRecordSize = kTimbreBaseOffset + kTimbreStride * 16;
@@ -2122,6 +2173,7 @@ std::vector<uint8_t> buildProgramMoveFixture(
     std::vector<uint8_t> sdb1;
     pushU32BE(sdb1, 1);
     pushU32BE(sdb1, (kSongsPerSetlist + 1) * kRecordSize);
+    pushU32BE(sdb1, 0);  // bank ID (format doc §2.2)
     pushNameRecord(sdb1, "Test Setlist", kRecordSize);
     pushNameRecord(sdb1, "Song A", kRecordSize);
     pushNameRecord(sdb1, "Song B", kRecordSize);
@@ -2129,28 +2181,33 @@ std::vector<uint8_t> buildProgramMoveFixture(
 
     std::vector<uint8_t> sbk1;
     pushU32BE(sbk1, 1);
-    pushU32BE(sbk1, static_cast<uint32_t>(kSbkHeaderSize + kSongsPerSetlist * kSbkRecordSize));
-    pushZeros(sbk1, kSbkHeaderSize);
+    pushU32BE(sbk1, static_cast<uint32_t>(kSbkSetlistNameSize + kSongsPerSetlist * kSbkRecordSize + kSbkTrailerSize));
+    pushU32BE(sbk1, 0);  // bank ID (format doc §2.2)
+    pushZeros(sbk1, kSbkSetlistNameSize);
     auto songA = makeSbkSongRecord(/*isProgram=*/true, /*bank=*/0, /*number=*/1, 1, 0, 100, 0, 0, 0, "");
     auto songB = makeSbkSongRecord(/*isProgram=*/true, /*bank=*/1, /*number=*/0, 1, 0, 100, 0, 0, 0, "");
     sbk1.insert(sbk1.end(), songA.begin(), songA.end());
     sbk1.insert(sbk1.end(), songB.begin(), songB.end());
     for (uint32_t k = 2; k < kSongsPerSetlist; ++k) pushZeros(sbk1, kSbkRecordSize);
+    pushZeros(sbk1, kSbkTrailerSize);
 
     std::vector<uint8_t> pbk1BankA;
     pushU32BE(pbk1BankA, static_cast<uint32_t>(bank0Names.size()));
     pushU32BE(pbk1BankA, static_cast<uint32_t>(kBankRecordSize));
+    pushU32BE(pbk1BankA, 0);  // bank ID (format doc §2.2)
     for (const auto& name : bank0Names) pushNameRecord(pbk1BankA, name, kBankRecordSize);
 
     std::vector<uint8_t> pbk1BankB;
     pushU32BE(pbk1BankB, 2);
     pushU32BE(pbk1BankB, static_cast<uint32_t>(kBankRecordSize));
+    pushU32BE(pbk1BankB, 0);  // bank ID (format doc §2.2)
     pushNameRecord(pbk1BankB, "Other Bank Program", kBankRecordSize);
     pushNameRecord(pbk1BankB, "Empty Target", kBankRecordSize);
 
     std::vector<uint8_t> mbk1BankC;  // EXi -- deliberately a different engine type from bank 0/1
     pushU32BE(mbk1BankC, 1);
     pushU32BE(mbk1BankC, static_cast<uint32_t>(kBankRecordSize));
+    pushU32BE(mbk1BankC, 0);  // bank ID (format doc §2.2)
     pushNameRecord(mbk1BankC, "EXi Program", kBankRecordSize);
 
     // Combi Timbre 2 -> bank0/number2 ("Program B"), confirmed raw code 0
@@ -2161,6 +2218,7 @@ std::vector<uint8_t> buildProgramMoveFixture(
     std::vector<uint8_t> cbk1BankA;
     pushU32BE(cbk1BankA, 1);
     pushU32BE(cbk1BankA, static_cast<uint32_t>(kCombiRecordSize));
+    pushU32BE(cbk1BankA, 0);  // bank ID (format doc §2.2)
     auto combi0 = makeCbkCombiRecord("Test Combi", kCombiRecordSize);
     kronos::writeTimbreProgramRef(combi0.data(), combi0.size(), /*timbreIndex=*/2, /*number=*/2, /*rawBankCode=*/0);
     size_t statusOff = kronos::timbreByteOffset(2) + 2;
@@ -2384,13 +2442,15 @@ void testProgramMove() {
 std::vector<uint8_t> buildCombiRearrangeFixture() {
     constexpr uint32_t kSongsPerSetlist = 128;
     constexpr size_t kRecordSize = 28;
-    constexpr size_t kSbkHeaderSize = 40;
+    constexpr size_t kSbkSetlistNameSize = 24;  // Korg SetList.txt: name, 128 slots, 16-byte trailer
+    constexpr size_t kSbkTrailerSize = 16;
     constexpr size_t kSbkRecordSize = 542;
     constexpr size_t kCombiRecordSize = 40;  // small synthetic stride, same idea as kBankRecordSize=32 elsewhere
 
     std::vector<uint8_t> sdb1;
     pushU32BE(sdb1, 1);
     pushU32BE(sdb1, (kSongsPerSetlist + 1) * kRecordSize);
+    pushU32BE(sdb1, 0);  // bank ID (format doc §2.2)
     pushNameRecord(sdb1, "Test Setlist", kRecordSize);
     pushNameRecord(sdb1, "Song A", kRecordSize);
     pushNameRecord(sdb1, "Song B", kRecordSize);
@@ -2400,8 +2460,9 @@ std::vector<uint8_t> buildCombiRearrangeFixture() {
 
     std::vector<uint8_t> sbk1;
     pushU32BE(sbk1, 1);
-    pushU32BE(sbk1, static_cast<uint32_t>(kSbkHeaderSize + kSongsPerSetlist * kSbkRecordSize));
-    pushZeros(sbk1, kSbkHeaderSize);
+    pushU32BE(sbk1, static_cast<uint32_t>(kSbkSetlistNameSize + kSongsPerSetlist * kSbkRecordSize + kSbkTrailerSize));
+    pushU32BE(sbk1, 0);  // bank ID (format doc §2.2)
+    pushZeros(sbk1, kSbkSetlistNameSize);
     auto songA = makeSbkSongRecord(/*isProgram=*/false, /*bank=*/0, /*number=*/1, 1, 0, 100, 0, 0, 0, "");
     auto songB = makeSbkSongRecord(/*isProgram=*/false, /*bank=*/0, /*number=*/2, 1, 0, 100, 0, 0, 0, "");
     auto songC = makeSbkSongRecord(/*isProgram=*/false, /*bank=*/1, /*number=*/0, 1, 0, 100, 0, 0, 0, "");
@@ -2414,10 +2475,12 @@ std::vector<uint8_t> buildCombiRearrangeFixture() {
     sbk1.insert(sbk1.end(), songC.begin(), songC.end());
     sbk1.insert(sbk1.end(), songD.begin(), songD.end());
     for (uint32_t k = 4; k < kSongsPerSetlist; ++k) pushZeros(sbk1, kSbkRecordSize);
+    pushZeros(sbk1, kSbkTrailerSize);
 
     std::vector<uint8_t> cbk1BankA;
     pushU32BE(cbk1BankA, 5);
     pushU32BE(cbk1BankA, static_cast<uint32_t>(kCombiRecordSize));
+    pushU32BE(cbk1BankA, 0);  // bank ID (format doc §2.2)
     pushNameRecord(cbk1BankA, "Unused", kCombiRecordSize);  // number 0 -- deliberately never a real reference target
     pushNameRecord(cbk1BankA, "Combi A", kCombiRecordSize);
     pushNameRecord(cbk1BankA, "Combi B", kCombiRecordSize);
@@ -2427,6 +2490,7 @@ std::vector<uint8_t> buildCombiRearrangeFixture() {
     std::vector<uint8_t> cbk1BankB;
     pushU32BE(cbk1BankB, 3);
     pushU32BE(cbk1BankB, static_cast<uint32_t>(kCombiRecordSize));
+    pushU32BE(cbk1BankB, 0);  // bank ID (format doc §2.2)
     pushNameRecord(cbk1BankB, "Other Bank Combi", kCombiRecordSize);
     pushNameRecord(cbk1BankB, "Empty Target", kCombiRecordSize);  // unreferenced -- a real destination for moveCombiToBank()
     // Mixed-case, dash-wrapped, and unreferenced -- exercises both
@@ -2482,27 +2546,30 @@ std::vector<uint8_t> buildNameCollisionFixture() {
     std::vector<uint8_t> pbk1BankA;
     pushU32BE(pbk1BankA, 5);
     pushU32BE(pbk1BankA, static_cast<uint32_t>(kProgramRecordSize));
+    pushU32BE(pbk1BankA, 0);  // bank ID (format doc §2.2)
     pushNameRecord(pbk1BankA, "Lead", kProgramRecordSize);   // number 0
     pushNameRecord(pbk1BankA, "Lead", kProgramRecordSize);   // number 1 -- byte-identical to 0
     size_t programVariantStart = pbk1BankA.size();
     pushNameRecord(pbk1BankA, "Lead", kProgramRecordSize);   // number 2 -- same name, different bytes
-    pbk1BankA[programVariantStart] = 0xFF;                   // outside the name field (offset 4+), same trick as buildSyntheticPcgFile()
+    pbk1BankA[programVariantStart + kProgramRecordSize - 1] = 0xFF;  // outside the name field (0..23), same trick as buildSyntheticPcgFile()
     pushNameRecord(pbk1BankA, "Piano", kProgramRecordSize);  // number 3 -- unique name, never a collision
     pushZeros(pbk1BankA, kProgramRecordSize);                // number 4 -- empty name, filtered out
 
     std::vector<uint8_t> mbk1BankB;
     pushU32BE(mbk1BankB, 1);
     pushU32BE(mbk1BankB, static_cast<uint32_t>(kProgramRecordSize));
+    pushU32BE(mbk1BankB, 0);  // bank ID (format doc §2.2)
     pushNameRecord(mbk1BankB, "Lead", kProgramRecordSize);  // number 0 -- same NAME as bank A, different engine (EXi)
 
     std::vector<uint8_t> cbk1BankA;
     pushU32BE(cbk1BankA, 5);
     pushU32BE(cbk1BankA, static_cast<uint32_t>(kCombiRecordSize));
+    pushU32BE(cbk1BankA, 0);  // bank ID (format doc §2.2)
     pushNameRecord(cbk1BankA, "Lead", kCombiRecordSize);   // number 0
     pushNameRecord(cbk1BankA, "Lead", kCombiRecordSize);   // number 1 -- byte-identical to 0
     size_t combiVariantStart = cbk1BankA.size();
     pushNameRecord(cbk1BankA, "Lead", kCombiRecordSize);   // number 2 -- same name, different bytes
-    cbk1BankA[combiVariantStart] = 0xFF;
+    cbk1BankA[combiVariantStart + kCombiRecordSize - 1] = 0xFF;
     pushNameRecord(cbk1BankA, "Piano", kCombiRecordSize);       // number 3 -- unique name, never a collision
     pushNameRecord(cbk1BankA, "Init Combi", kCombiRecordSize);  // number 4 -- placeholder name, filtered out
 
@@ -2578,13 +2645,15 @@ void testFindNameCollisions() {
 std::vector<uint8_t> buildCombiDuplicateFixture(bool withInitDonor = false) {
     constexpr uint32_t kSongsPerSetlist = 128;
     constexpr size_t kRecordSize = 28;
-    constexpr size_t kSbkHeaderSize = 40;
+    constexpr size_t kSbkSetlistNameSize = 24;  // Korg SetList.txt: name, 128 slots, 16-byte trailer
+    constexpr size_t kSbkTrailerSize = 16;
     constexpr size_t kSbkRecordSize = 542;
     constexpr size_t kCombiRecordSize = kTimbreBaseOffset + kTimbreStride * 16;
 
     std::vector<uint8_t> sdb1;
     pushU32BE(sdb1, 1);
     pushU32BE(sdb1, (kSongsPerSetlist + 1) * kRecordSize);
+    pushU32BE(sdb1, 0);  // bank ID (format doc §2.2)
     pushNameRecord(sdb1, "Test Setlist", kRecordSize);
     pushNameRecord(sdb1, "Song A", kRecordSize);
     pushNameRecord(sdb1, "Song B", kRecordSize);
@@ -2592,8 +2661,9 @@ std::vector<uint8_t> buildCombiDuplicateFixture(bool withInitDonor = false) {
 
     std::vector<uint8_t> sbk1;
     pushU32BE(sbk1, 1);
-    pushU32BE(sbk1, static_cast<uint32_t>(kSbkHeaderSize + kSongsPerSetlist * kSbkRecordSize));
-    pushZeros(sbk1, kSbkHeaderSize);
+    pushU32BE(sbk1, static_cast<uint32_t>(kSbkSetlistNameSize + kSongsPerSetlist * kSbkRecordSize + kSbkTrailerSize));
+    pushU32BE(sbk1, 0);  // bank ID (format doc §2.2)
+    pushZeros(sbk1, kSbkSetlistNameSize);
     // Neither references number 0 -- an all-zero (empty/padding) song slot
     // decodes as isProgram=false/bank=0/number=0 too (Type/bank/number are
     // all zero-byte defaults), genuinely indistinguishable at the raw-byte
@@ -2607,10 +2677,12 @@ std::vector<uint8_t> buildCombiDuplicateFixture(bool withInitDonor = false) {
     sbk1.insert(sbk1.end(), songA.begin(), songA.end());
     sbk1.insert(sbk1.end(), songB.begin(), songB.end());
     for (uint32_t k = 2; k < kSongsPerSetlist; ++k) pushZeros(sbk1, kSbkRecordSize);
+    pushZeros(sbk1, kSbkTrailerSize);
 
     std::vector<uint8_t> cbk1BankA;
     pushU32BE(cbk1BankA, withInitDonor ? 4 : 3);
     pushU32BE(cbk1BankA, static_cast<uint32_t>(kCombiRecordSize));
+    pushU32BE(cbk1BankA, 0);  // bank ID (format doc §2.2)
     auto solo = makeCbkCombiRecord("Solo", kCombiRecordSize);
     cbk1BankA.insert(cbk1BankA.end(), solo.begin(), solo.end());  // number 0 -- unique, never referenced
     auto twin = makeCbkCombiRecord("Twin", kCombiRecordSize);
@@ -2787,13 +2859,15 @@ void testResolveDuplicateCombisConsolidateDifferentContent() {
 std::vector<uint8_t> buildCombiDuplicateTrioFixture() {
     constexpr uint32_t kSongsPerSetlist = 128;
     constexpr size_t kRecordSize = 28;
-    constexpr size_t kSbkHeaderSize = 40;
+    constexpr size_t kSbkSetlistNameSize = 24;  // Korg SetList.txt: name, 128 slots, 16-byte trailer
+    constexpr size_t kSbkTrailerSize = 16;
     constexpr size_t kSbkRecordSize = 542;
     constexpr size_t kCombiRecordSize = kTimbreBaseOffset + kTimbreStride * 16;
 
     std::vector<uint8_t> sdb1;
     pushU32BE(sdb1, 1);
     pushU32BE(sdb1, (kSongsPerSetlist + 1) * kRecordSize);
+    pushU32BE(sdb1, 0);  // bank ID (format doc §2.2)
     pushNameRecord(sdb1, "Test Setlist", kRecordSize);
     pushNameRecord(sdb1, "Song A", kRecordSize);
     pushNameRecord(sdb1, "Song B", kRecordSize);
@@ -2801,8 +2875,9 @@ std::vector<uint8_t> buildCombiDuplicateTrioFixture() {
 
     std::vector<uint8_t> sbk1;
     pushU32BE(sbk1, 1);
-    pushU32BE(sbk1, static_cast<uint32_t>(kSbkHeaderSize + kSongsPerSetlist * kSbkRecordSize));
-    pushZeros(sbk1, kSbkHeaderSize);
+    pushU32BE(sbk1, static_cast<uint32_t>(kSbkSetlistNameSize + kSongsPerSetlist * kSbkRecordSize + kSbkTrailerSize));
+    pushU32BE(sbk1, 0);  // bank ID (format doc §2.2)
+    pushZeros(sbk1, kSbkSetlistNameSize);
     // Neither song references number 0 -- see buildCombiDuplicateFixture()'s
     // own comment above for why (an all-zero Set List slot decodes as
     // bank=0/number=0 too, indistinguishable from a real reference there).
@@ -2811,10 +2886,12 @@ std::vector<uint8_t> buildCombiDuplicateTrioFixture() {
     sbk1.insert(sbk1.end(), songA.begin(), songA.end());
     sbk1.insert(sbk1.end(), songB.begin(), songB.end());
     for (uint32_t k = 2; k < kSongsPerSetlist; ++k) pushZeros(sbk1, kSbkRecordSize);
+    pushZeros(sbk1, kSbkTrailerSize);
 
     std::vector<uint8_t> cbk1BankA;
     pushU32BE(cbk1BankA, 4);
     pushU32BE(cbk1BankA, static_cast<uint32_t>(kCombiRecordSize));
+    pushU32BE(cbk1BankA, 0);  // bank ID (format doc §2.2)
     auto solo = makeCbkCombiRecord("Solo", kCombiRecordSize);
     cbk1BankA.insert(cbk1BankA.end(), solo.begin(), solo.end());  // number 0 -- unique, mismatch-rejection target
     auto twin = makeCbkCombiRecord("Twin", kCombiRecordSize);
@@ -3194,14 +3271,14 @@ void testResetCombi() {
 //  - Timbre 2 (rawBankCode=6, GM) -- permanently indexless, must be copied
 //    through unchanged and never listed as a dependency.
 //  - Timbres 3-15: default (all-zero) -- must be skipped entirely.
-constexpr size_t kCrossDsTimbreBase = 4806;
+constexpr size_t kCrossDsTimbreBase = 4802;
 constexpr size_t kCrossDsTimbreStride = 188;
 constexpr size_t kCrossDsCombiRecordSize = kCrossDsTimbreBase + kCrossDsTimbreStride * 16;
 constexpr size_t kCrossDsProgramRecordSize = 64;  // small synthetic stride, real files use ~4960
 
 std::vector<uint8_t> makeCrossDsSourceCombiRecord(const std::string& name) {
     std::vector<uint8_t> rec(kCrossDsCombiRecordSize, 0);
-    for (size_t i = 0; i < name.size() && 4 + i < rec.size(); ++i) rec[4 + i] = static_cast<uint8_t>(name[i]);
+    for (size_t i = 0; i < name.size() && i < rec.size(); ++i) rec[i] = static_cast<uint8_t>(name[i]);
     auto setTimbre = [&](int index, int number, int rawBankCode) {
         size_t h = kCrossDsTimbreBase + static_cast<size_t>(index) * kCrossDsTimbreStride;
         rec[h] = static_cast<uint8_t>(number);
@@ -3231,6 +3308,7 @@ std::vector<uint8_t> buildCrossDsProgramBank(const std::vector<std::pair<int, st
     std::vector<uint8_t> bank;
     pushU32BE(bank, static_cast<uint32_t>(names.size()));
     pushU32BE(bank, static_cast<uint32_t>(kCrossDsProgramRecordSize));
+    pushU32BE(bank, 0);  // bank ID (format doc §2.2)
     for (const auto& name : names) pushNameRecord(bank, name, kCrossDsProgramRecordSize);
     return bank;
 }
@@ -3249,20 +3327,23 @@ std::vector<uint8_t> buildCrossDatasetFixture(const std::vector<uint8_t>& combiB
                                                std::optional<std::pair<int, int>> referencedCombi) {
     constexpr uint32_t kSongsPerSetlist = 128;
     constexpr size_t kRecordSize = 28;
-    constexpr size_t kSbkHeaderSize = 40;
+    constexpr size_t kSbkSetlistNameSize = 24;  // Korg SetList.txt: name, 128 slots, 16-byte trailer
+    constexpr size_t kSbkTrailerSize = 16;
     constexpr size_t kSbkRecordSize = 542;
 
     std::vector<uint8_t> sdb1;
     pushU32BE(sdb1, 1);
     pushU32BE(sdb1, (kSongsPerSetlist + 1) * kRecordSize);
+    pushU32BE(sdb1, 0);  // bank ID (format doc §2.2)
     pushNameRecord(sdb1, "Test Setlist", kRecordSize);
     pushNameRecord(sdb1, "Song A", kRecordSize);
     for (uint32_t k = 1; k < kSongsPerSetlist; ++k) pushZeros(sdb1, kRecordSize);
 
     std::vector<uint8_t> sbk1;
     pushU32BE(sbk1, 1);
-    pushU32BE(sbk1, static_cast<uint32_t>(kSbkHeaderSize + kSongsPerSetlist * kSbkRecordSize));
-    pushZeros(sbk1, kSbkHeaderSize);
+    pushU32BE(sbk1, static_cast<uint32_t>(kSbkSetlistNameSize + kSongsPerSetlist * kSbkRecordSize + kSbkTrailerSize));
+    pushU32BE(sbk1, 0);  // bank ID (format doc §2.2)
+    pushZeros(sbk1, kSbkSetlistNameSize);
     if (referencedCombi.has_value()) {
         auto songA = makeSbkSongRecord(/*isProgram=*/false, referencedCombi->first, referencedCombi->second, 1, 0,
                                         100, 0, 0, 0, "");
@@ -3271,10 +3352,12 @@ std::vector<uint8_t> buildCrossDatasetFixture(const std::vector<uint8_t>& combiB
         pushZeros(sbk1, kSbkRecordSize);
     }
     for (uint32_t k = 1; k < kSongsPerSetlist; ++k) pushZeros(sbk1, kSbkRecordSize);
+    pushZeros(sbk1, kSbkTrailerSize);
 
     std::vector<uint8_t> cbk1;
     pushU32BE(cbk1, static_cast<uint32_t>(combiCount));
     pushU32BE(cbk1, static_cast<uint32_t>(kCrossDsCombiRecordSize));
+    pushU32BE(cbk1, 0);  // bank ID (format doc §2.2)
     cbk1.insert(cbk1.end(), combiBankRecords.begin(), combiBankRecords.end());
 
     std::vector<uint8_t> sls1Content;
@@ -3505,7 +3588,7 @@ void testCombiCrossDatasetCopy() {
 // own single-dependency fixture.
 std::vector<uint8_t> makeCrossDsSingleTimbreCombiRecord(const std::string& name, int number) {
     std::vector<uint8_t> rec(kCrossDsCombiRecordSize, 0);
-    for (size_t i = 0; i < name.size() && 4 + i < rec.size(); ++i) rec[4 + i] = static_cast<uint8_t>(name[i]);
+    for (size_t i = 0; i < name.size() && i < rec.size(); ++i) rec[i] = static_cast<uint8_t>(name[i]);
     rec[kCrossDsTimbreBase] = static_cast<uint8_t>(number);
     rec[kCrossDsTimbreBase + 1] = 0;              // rawBankCode 0 -> INT-A
     rec[kCrossDsTimbreBase + 2] = 1 << 5;          // status Internal
@@ -3811,7 +3894,7 @@ void testFindDivergentAcrossFiles() {
     CHECK(record.has_value());
     if (record) {
         for (size_t i = 4; i < 4 + 24 && i < record->size(); ++i) (*record)[i] = 0;
-        for (size_t i = 0; i < 6; ++i) (*record)[4 + i] = static_cast<uint8_t>("Edited"[i]);
+        for (size_t i = 0; i < 6; ++i) (*record)[i] = static_cast<uint8_t>("Edited"[i]);
         CHECK(fileB.putProgramRecordBytes(0, 2, *record));
     }
 
@@ -3822,7 +3905,7 @@ void testFindDivergentAcrossFiles() {
     CHECK(combiRecord.has_value());
     if (combiRecord) {
         for (size_t i = 4; i < 4 + 24 && i < combiRecord->size(); ++i) (*combiRecord)[i] = 0;
-        for (size_t i = 0; i < 6; ++i) (*combiRecord)[4 + i] = static_cast<uint8_t>("Edited"[i]);
+        for (size_t i = 0; i < 6; ++i) (*combiRecord)[i] = static_cast<uint8_t>("Edited"[i]);
         CHECK(fileB.putCombiRecordBytes(0, 0, *combiRecord));
     }
 
@@ -3898,37 +3981,38 @@ void testFindProgramDifferencesAcrossFiles() {
         CHECK(rec.has_value());
         if (!rec) return;
         for (size_t i = 4; i < 28; ++i) (*rec)[i] = 0;
-        for (size_t i = 0; name[i]; ++i) (*rec)[4 + i] = static_cast<uint8_t>(name[i]);
+        for (size_t i = 0; name[i]; ++i) (*rec)[i] = static_cast<uint8_t>(name[i]);
         CHECK(f.putProgramRecordBytes(bank, number, *rec));
     };
 
-    // Comparison hash: ignores the header (bytes 0-3) and the Drum Track Program
-    // reference (2692-2693) always, the name only on request; a real body change
-    // still changes it.
+    // Comparison hash: ignores the Drum Track Program reference (2688-2689)
+    // always, the name (0-23) only on request; a real body change -- the
+    // record's last bytes included -- still changes it.
     {
-        std::vector<uint8_t> a(4960, 7), hdr(4960, 7), dt(4960, 7), nm(4960, 7), body(4960, 7);
-        hdr[1] = 2; hdr[3] = 9;                            // header bytes
-        dt[2692] = 0x33; dt[2693] = 0x44;                  // Drum Track Program ref
-        for (size_t i = 4; i < 28; ++i) nm[i] = 9;         // name field only
+        std::vector<uint8_t> a(4960, 7), dt(4960, 7), nm(4960, 7), body(4960, 7), tail(4960, 7);
+        dt[2688] = 0x33; dt[2689] = 0x44;                  // Drum Track Program ref
+        for (size_t i = 0; i < 24; ++i) nm[i] = 9;         // name field only
         body[3000] = 1;                                    // genuine content
+        tail[4959] = 1;                                    // the record's last byte (STATE #131)
         auto h = [](const std::vector<uint8_t>& r, bool ignoreName) {
             return kronos::hashProgramRecordForComparison(r.data(), r.size(), ignoreName);
         };
-        CHECK_EQ(h(a, false), h(hdr, false), "header bytes don't affect the comparison hash");
         CHECK_EQ(h(a, false), h(dt, false), "Drum Track reference doesn't affect the comparison hash");
         CHECK(h(a, false) != h(nm, false));
         CHECK_EQ(h(a, true), h(nm, true), "name-only change hashes identically when ignoring the name");
         CHECK(h(a, false) != h(body, false));
         CHECK(h(a, true) != h(body, true));
-        CHECK(kronos::hashProgramRecord(a.data(), a.size()) != kronos::hashProgramRecord(hdr.data(), hdr.size()));
+        CHECK(h(a, false) != h(tail, false));
+        CHECK(kronos::hashProgramRecord(a.data(), a.size()) != kronos::hashProgramRecord(dt.data(), dt.size()));
 
         // The byte check behind a hash match leaves out exactly the same bytes.
         auto m = [&a](const std::vector<uint8_t>& r, bool ignoreName) {
             return kronos::programRecordsMatchForComparison(a.data(), r.data(), r.size(), ignoreName);
         };
-        CHECK(m(hdr, false) && m(dt, false));
+        CHECK(m(dt, false));
         CHECK(!m(nm, false) && m(nm, true));
         CHECK(!m(body, false) && !m(body, true));
+        CHECK(!m(tail, false));
     }
     // A short (32-byte) record must not read past its end.
     {
@@ -4064,45 +4148,45 @@ void testDescribeCombiDivergence() {
         return kronos::describeCombiDivergence(*infoA, *infoB, *bytesA, *bytesB2);
     };
 
-    // Master Volume (file offset 1192) -- named, with the real before/after
+    // Master Volume (file offset 1188) -- named, with the real before/after
     // values, not just "differs". Also checks the range data itself (entry
     // 94) -- exactly the one byte, since a wrong range here would silently
     // copy the wrong bytes when a caller actually resolves this change.
     {
-        auto changes = changesAfterPoke(1192, 100);
+        auto changes = changesAfterPoke(1188, 100);
         CHECK_EQ(changes.size(), static_cast<size_t>(1), "exactly one change: Master Volume");
         if (changes.size() == 1) {
             CHECK_EQ(changes[0].description, std::string("Master Volume 0 -> 100"), "Master Volume wording/values");
             CHECK_EQ(changes[0].ranges.size(), static_cast<size_t>(1), "Master Volume range count");
             if (changes[0].ranges.size() == 1) {
-                CHECK_EQ(changes[0].ranges[0].offset, static_cast<size_t>(1192), "Master Volume range offset");
+                CHECK_EQ(changes[0].ranges[0].offset, static_cast<size_t>(1188), "Master Volume range offset");
                 CHECK_EQ(changes[0].ranges[0].length, static_cast<size_t>(1), "Master Volume range length");
             }
         }
     }
 
-    // IFX1's own first byte (Effect Type, file offset 92) -- named-only
+    // IFX1's own first byte (Effect Type, offset 88) -- named-only
     // category, no value. Must NOT also trip IFX2/MFX/TFX/EQ. Range must
     // cover the WHOLE 74-byte slot (entry 94's own "resolve the whole
     // declared section" design), not just the one byte that happened to
     // differ.
     {
-        auto changes = changesAfterPoke(92, 5);
+        auto changes = changesAfterPoke(88, 5);
         CHECK_EQ(changes.size(), static_cast<size_t>(1), "exactly one change: IFX1");
         if (changes.size() == 1) {
             CHECK_EQ(changes[0].description, std::string("IFX1 differs"), "IFX1 wording");
             CHECK_EQ(changes[0].ranges.size(), static_cast<size_t>(1), "IFX1 range count");
             if (changes[0].ranges.size() == 1) {
-                CHECK_EQ(changes[0].ranges[0].offset, static_cast<size_t>(92), "IFX1 range offset");
+                CHECK_EQ(changes[0].ranges[0].offset, static_cast<size_t>(88), "IFX1 range offset");
                 CHECK_EQ(changes[0].ranges[0].length, static_cast<size_t>(74), "IFX1 range length (the whole slot)");
             }
         }
     }
 
-    // IFX2's own last byte (file offset 92 + 74*2 - 1 = 239) -- confirms the
+    // IFX2's own last byte (offset 88 + 74*2 - 1 = 235) -- confirms the
     // per-slot stride is right, not just IFX1's own start.
     {
-        auto changes = changesAfterPoke(239, 7);
+        auto changes = changesAfterPoke(235, 7);
         CHECK_EQ(changes.size(), static_cast<size_t>(1), "exactly one change: IFX2");
         if (changes.size() == 1) CHECK_EQ(changes[0].description, std::string("IFX2 differs"), "IFX2 wording");
     }
@@ -4117,7 +4201,7 @@ void testDescribeCombiDivergence() {
     }
 
     // TFX range start (file offset 1120) -- and confirms it does NOT also
-    // report Master Volume (byte 1192, untouched here).
+    // report Master Volume (byte 1188, untouched here).
     {
         auto changes = changesAfterPoke(1120, 3);
         CHECK_EQ(changes.size(), static_cast<size_t>(1), "exactly one change: TFX, no spurious Master Volume");
@@ -4125,9 +4209,9 @@ void testDescribeCombiDivergence() {
     }
 
     // Timbre1's own "(Track EQ) Mid Gain" byte (file offset
-    // timbreByteOffset(0) + 50 = 4806 + 50 = 4856) -- pooled EQ category.
+    // timbreByteOffset(0) + 50 = 4802 + 50 = 4852) -- pooled EQ category.
     {
-        auto changes = changesAfterPoke(4856, 20);
+        auto changes = changesAfterPoke(4852, 20);
         CHECK_EQ(changes.size(), static_cast<size_t>(1), "exactly one change: EQ");
         if (changes.size() == 1) {
             CHECK_EQ(changes[0].description, std::string("EQ differs"), "EQ wording");
@@ -4138,38 +4222,38 @@ void testDescribeCombiDivergence() {
         }
     }
 
-    // Timbre5's own EQ byte (file offset timbreByteOffset(4) + 48 = 4806 +
-    // 4*188 + 48 = 5606) -- confirms EQ pools across ALL 16 Timbres, not
+    // Timbre5's own EQ byte (file offset timbreByteOffset(4) + 48 = 4802 +
+    // 4*188 + 48 = 5602) -- confirms EQ pools across ALL 16 Timbres, not
     // just Timbre1.
     {
-        auto changes = changesAfterPoke(5606, 30);
+        auto changes = changesAfterPoke(5602, 30);
         CHECK_EQ(changes.size(), static_cast<size_t>(1), "exactly one change: EQ (from Timbre5, not just Timbre1)");
         if (changes.size() == 1) CHECK_EQ(changes[0].description, std::string("EQ differs"), "EQ wording (Timbre5)");
     }
 
-    // Timbre1's own Volume byte (file offset timbreByteOffset(0) + 5 = 4811)
+    // Timbre1's own Volume byte (file offset timbreByteOffset(0) + 5 = 4807)
     // -- named, with real values, not just "Mixer differs". This is the
     // EXACT real-world byte entry 93 was built for: every "Other section
     // differs" hit against two real Kronos backups turned out to be this
     // one byte (there, 111 -> 103 specifically; the values here are
     // arbitrary, the offset is what's under test).
     {
-        auto changes = changesAfterPoke(4811, 103);
+        auto changes = changesAfterPoke(4807, 103);
         CHECK_EQ(changes.size(), static_cast<size_t>(1), "exactly one change: Timbre 1 Volume");
         if (changes.size() == 1) {
             CHECK_EQ(changes[0].description, std::string("Timbre 1 Volume 0 -> 103"), "Timbre Volume wording/values");
             CHECK_EQ(changes[0].ranges.size(), static_cast<size_t>(1), "Timbre Volume range count");
             if (changes[0].ranges.size() == 1) {
-                CHECK_EQ(changes[0].ranges[0].offset, static_cast<size_t>(4811), "Timbre Volume range offset");
+                CHECK_EQ(changes[0].ranges[0].offset, static_cast<size_t>(4807), "Timbre Volume range offset");
                 CHECK_EQ(changes[0].ranges[0].length, static_cast<size_t>(1), "Timbre Volume range length");
             }
         }
     }
 
-    // Timbre1's own Pan byte (file offset timbreByteOffset(0) + 14 = 4820)
+    // Timbre1's own Pan byte (file offset timbreByteOffset(0) + 14 = 4816)
     // -- falls into the pooled "Mixer" category, NOT Volume and NOT EQ.
     {
-        auto changes = changesAfterPoke(4820, 64);
+        auto changes = changesAfterPoke(4816, 64);
         CHECK_EQ(changes.size(), static_cast<size_t>(1), "exactly one change: Mixer (Pan)");
         if (changes.size() == 1) {
             CHECK_EQ(changes[0].description, std::string("Mixer differs"), "Mixer wording");
@@ -4181,10 +4265,10 @@ void testDescribeCombiDivergence() {
     }
 
     // Timbre5's own Send1 byte (file offset timbreByteOffset(4) + 15 =
-    // 4806 + 752 + 15 = 5573) -- confirms Mixer pools across ALL 16
+    // 4802 + 752 + 15 = 5569) -- confirms Mixer pools across ALL 16
     // Timbres too, same as EQ already does.
     {
-        auto changes = changesAfterPoke(5573, 40);
+        auto changes = changesAfterPoke(5569, 40);
         CHECK_EQ(changes.size(), static_cast<size_t>(1), "exactly one change: Mixer (from Timbre5)");
         if (changes.size() == 1) CHECK_EQ(changes[0].description, std::string("Mixer differs"), "Mixer wording (Timbre5)");
     }
@@ -4197,7 +4281,7 @@ void testDescribeCombiDivergence() {
         freshA.loadFromMemory(buildSyntheticPcgFile(), err);
         freshB.loadFromMemory(buildSyntheticPcgFile(), err);
         auto bytesB = freshB.combiRecordBytes(0, 0);
-        (*bytesB)[1192] = 50;              // Master Volume
+        (*bytesB)[1188] = 50;              // Master Volume
         (*bytesB)[92 + 74 * 2] = 9;         // IFX3's own first byte
         freshB.putCombiRecordBytes(0, 0, *bytesB);
         auto infoA = freshA.decodeCombi(0, 0);
@@ -4231,7 +4315,7 @@ void testDescribeCombiDivergence() {
             CHECK(changes[0].description.find("->") != std::string::npos);
             CHECK_EQ(changes[0].ranges.size(), static_cast<size_t>(1), "Timbre reference range count");
             if (changes[0].ranges.size() == 1) {
-                CHECK_EQ(changes[0].ranges[0].offset, static_cast<size_t>(4806), "Timbre reference range offset (number+bankCode)");
+                CHECK_EQ(changes[0].ranges[0].offset, static_cast<size_t>(4802), "Timbre reference range offset (number+bankCode)");
                 CHECK_EQ(changes[0].ranges[0].length, static_cast<size_t>(2), "Timbre reference range length");
             }
         }
@@ -4250,7 +4334,7 @@ void testDescribeCombiDivergence() {
         freshB.loadFromMemory(buildSyntheticPcgFile(), err);
         auto bytesB = freshB.combiRecordBytes(0, 0);
         kronos::writeTimbreProgramRef(bytesB->data(), bytesB->size(), /*timbreIndex=*/0, /*number=*/9, /*rawBankCode=*/1);
-        (*bytesB)[4806 + 2] = static_cast<uint8_t>(3 << 5);  // status External (fileA's Timbre 0 is Internal)
+        (*bytesB)[4802 + 2] = static_cast<uint8_t>(3 << 5);  // status External (fileA's Timbre 0 is Internal)
         freshB.putCombiRecordBytes(0, 0, *bytesB);
         auto infoA = freshA.decodeCombi(0, 0);
         auto infoB = freshB.decodeCombi(0, 0);
@@ -4261,8 +4345,8 @@ void testDescribeCombiDivergence() {
             CHECK(changes[0].description.rfind("Timbre 1: ", 0) == 0);
             CHECK(changes[1].description.rfind("Timbre 1 status: ", 0) == 0);
             if (changes[0].ranges.size() == 1 && changes[1].ranges.size() == 1) {
-                CHECK_EQ(changes[0].ranges[0].offset, static_cast<size_t>(4806), "reference range offset");
-                CHECK_EQ(changes[1].ranges[0].offset, static_cast<size_t>(4808), "status range offset (distinct from reference)");
+                CHECK_EQ(changes[0].ranges[0].offset, static_cast<size_t>(4802), "reference range offset");
+                CHECK_EQ(changes[1].ranges[0].offset, static_cast<size_t>(4804), "status range offset (distinct from reference)");
             }
         }
     }
@@ -4284,18 +4368,21 @@ void testSetlistProgramBankIsRawCode() {
     std::vector<uint8_t> sdb1;
     pushU32BE(sdb1, 1);
     pushU32BE(sdb1, (kSongsPerSetlist + 1) * 28);
+    pushU32BE(sdb1, 0);  // bank ID (format doc §2.2)
     pushNameRecord(sdb1, "Preload Set List", 28);
     for (uint32_t k = 0; k < kSongsPerSetlist; ++k) pushZeros(sdb1, 28);
 
     std::vector<uint8_t> sbk1;
     pushU32BE(sbk1, 1);
-    pushU32BE(sbk1, static_cast<uint32_t>(40 + kSongsPerSetlist * 542));
-    pushZeros(sbk1, 40);
+    pushU32BE(sbk1, static_cast<uint32_t>(24 + kSongsPerSetlist * 542 + 16));  // name, slots, trailer
+    pushU32BE(sbk1, 0);  // bank ID (format doc §2.2)
+    pushZeros(sbk1, 24);
     for (auto [code, number] : {std::pair{24, 1}, std::pair{17, 0}, std::pair{6, 1}}) {
         auto rec = makeSbkSongRecord(/*isProgram=*/true, code, number, 1, 0, 127, 0, 0, 0, "");
         sbk1.insert(sbk1.end(), rec.begin(), rec.end());
     }
     for (uint32_t k = 3; k < kSongsPerSetlist; ++k) pushZeros(sbk1, 542);
+    pushZeros(sbk1, 16);
 
     std::vector<uint8_t> sls1Content;
     appendChunk(sls1Content, "SDB1", sdb1);
@@ -4307,6 +4394,7 @@ void testSetlistProgramBankIsRawCode() {
         std::vector<uint8_t> bank;
         pushU32BE(bank, 2);
         pushU32BE(bank, static_cast<uint32_t>(kBankRecordSize));
+        pushU32BE(bank, 0);  // bank ID (format doc §2.2)
         pushNameRecord(bank, "B" + std::to_string(b) + " P0", kBankRecordSize);
         pushNameRecord(bank, "B" + std::to_string(b) + " P1", kBankRecordSize);
         appendChunk(prg1Content, "PBK1", bank);
@@ -4344,8 +4432,8 @@ void testSetlistProgramBankIsRawCode() {
     auto bytes = pcg.songRecordBytes(0, 0);
     CHECK(bytes.has_value());
     if (bytes) {
-        CHECK_EQ((*bytes)[13] & 0x1F, 24, "repointed slot still stores raw code 24, not index 13");
-        CHECK_EQ(static_cast<int>((*bytes)[14]), 0, "repointed slot now stores number 0");
+        CHECK_EQ((*bytes)[25] & 0x1F, 24, "repointed slot still stores raw code 24, not index 13");
+        CHECK_EQ(static_cast<int>((*bytes)[26]), 0, "repointed slot now stores number 0");
     }
     CHECK_EQ(pcg.setlists()[0].songs[0].params.bank, 13, "re-derived params still read index 13");
 }
@@ -4366,6 +4454,7 @@ std::vector<uint8_t> buildPartialBanksPcgFile(const std::vector<uint8_t>& div1) 
         std::vector<uint8_t> chunk;
         pushU32BE(chunk, 2);
         pushU32BE(chunk, static_cast<uint32_t>(kBankRecordSize));
+        pushU32BE(chunk, 0);  // bank ID (format doc §2.2)
         pushNameRecord(chunk, std::string(bank) + " 000", kBankRecordSize);
         pushNameRecord(chunk, std::string(bank) + " 001", kBankRecordSize);
         appendChunk(prg1Content, "PBK1", chunk);
@@ -4379,6 +4468,7 @@ std::vector<uint8_t> buildPartialBanksPcgFile(const std::vector<uint8_t>& div1) 
     std::vector<uint8_t> cbk1;
     pushU32BE(cbk1, 1);
     pushU32BE(cbk1, static_cast<uint32_t>(kCombiRecordSize));
+    pushU32BE(cbk1, 0);  // bank ID (format doc §2.2)
     cbk1.insert(cbk1.end(), combi.begin(), combi.end());
     std::vector<uint8_t> cmb1Content;
     appendChunk(cmb1Content, "CBK1", cbk1);

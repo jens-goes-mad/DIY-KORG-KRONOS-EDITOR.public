@@ -8,10 +8,10 @@ namespace kronos {
 
 // Byte ranges/offsets below are all CONFIRMED against docs/external/KORG/
 // CombiAndSongTimbreSet.txt's own SysEx-offset table (declared "Combination
-// Size: 7810 byte") via the same "+4 byte shift" rule kTimbreBaseOffset
-// above already independently confirms twice (see decodeCombiMasterVolume()'s
-// own doc comment in CombiDecoder.h) -- every constant here is that table's
-// own SysEx offset plus 4, not a fresh guess. Stride/boundary math (not
+// Size: 7810 byte") -- every constant here is that table's own SysEx
+// offset, which is the record offset since records are framed right
+// (2026-12-09, STATE.md #131; until then every constant carried a "+4"
+// that was really the misframing), not a fresh guess. Stride/boundary math (not
 // individually re-derived per slot):
 //   Insert Effect1 starts at SysEx 88, Master Effect1 at 976 -- 12 equal
 //   slots means (976-88)/12 = 74 bytes/slot exactly.
@@ -21,25 +21,24 @@ namespace kronos {
 //   Switch/Chain Level bytes (1048-1051) sit right after Master Effect1+2,
 //   before a 64-byte reserved gap (1052-1115, all rows marked `*` --
 //   unknown/unused) that precedes Total Effect1.
-constexpr size_t kIfxBase = 88 + 4;
+constexpr size_t kIfxBase = 88;
 constexpr size_t kIfxStride = 74;
 constexpr int kIfxCount = 12;
-constexpr size_t kMfxRangeStart = 976 + 4;
-constexpr size_t kMfxRangeEnd = 1051 + 4;    // inclusive
-constexpr size_t kTfxRangeStart = 1116 + 4;
-constexpr size_t kTfxRangeEnd = 1187 + 4;    // inclusive -- Master Volume (1188+4) is separate, see below
-constexpr size_t kMasterVolumeOffset = 1188 + 4;
+constexpr size_t kMfxRangeStart = 976;
+constexpr size_t kMfxRangeEnd = 1051;    // inclusive
+constexpr size_t kTfxRangeStart = 1116;
+constexpr size_t kTfxRangeEnd = 1187;    // inclusive -- Master Volume (1188) is separate, see below
+constexpr size_t kMasterVolumeOffset = 1188;
 // "(Track EQ) Trim"/"Bypass" (shared byte, SysEx 4848), "Mid Frequency"
 // (4850), "Low Gain" (4851), "Mid Gain" (4852), "High Gain" (4853) --
 // relative to EACH Timbre's own base (Timbre1's SysEx start is 4802, so
 // these are offsets 46/48/49/50/51 within that Timbre's 188-byte block;
 // SysEx 4849 is a reserved gap byte, skipped). Added to timbreByteOffset(i)
-// below, which already bakes in the confirmed +4 shift via
-// kTimbreBaseOffset, so no separate +4 needed on these relative values.
+// below.
 constexpr size_t kTimbreEqRelativeOffsets[] = {46, 48, 49, 50, 51};
 // "Volume" (SysEx 4807, relative offset 5) -- CONFIRMED directly against
 // two real Kronos backups (see decodeCombiTimbreVolume()'s own doc comment
-// in CombiDecoder.h), not just via the +4-shift rule alone.
+// in CombiDecoder.h), not just via Korg's table alone.
 constexpr size_t kTimbreVolumeRelativeOffset = 5;
 // Everything else per-Timbre between its own 3-byte reference/status block
 // (relative 0-2) and its EQ bytes (relative 46-51 above) -- Bend Range,
@@ -54,24 +53,23 @@ constexpr size_t kTimbreMixerRelativeStart = 3;
 constexpr size_t kTimbreMixerRelativeEnd = 45;  // inclusive
 
 // A Combi's 16 Timbres each reference a Program at a fixed 188-byte stride
-// starting 4806 bytes into the Combi's own record, byte 0 = number, byte 1
+// starting 4802 bytes into the Combi's own record (Korg's SysEx offset too), byte 0 = number, byte 1
 // = raw bank code. Confirmed with real Combis (known Timbre->Program
 // assignments) diffed against -- see docs/content/format/index.md's "Combi
 // Timbre references" section. File-scope (not anonymous-namespace) since
 // timbreByteOffset() below needs the same values decodeCombiFields() uses
 // -- one definition, not two copies to keep in sync.
-constexpr size_t kTimbreBaseOffset = 4806;
+constexpr size_t kTimbreBaseOffset = 4802;
 constexpr size_t kTimbreStride = 188;
 constexpr int kTimbreCount = 16;
 
 namespace {
 
-// Same 24-byte-field-4-bytes-in shape as every other bank record type in
-// this format (Program, and the rest of Combi's own record beyond just the
-// name) -- space/NUL-padded, NOT NUL-terminated, so a full-length
+// The name is the record's first 24 bytes, as in every other bank record
+// type in this format (Program, Set List names) -- space/NUL-padded, NOT NUL-terminated, so a full-length
 // 24-character name has no terminator at all and trailing NUL/space must
 // be trimmed rather than scanned-for. See docs/content/format/index.md §5.
-constexpr size_t kNameOffset = 4;
+constexpr size_t kNameOffset = 0;
 constexpr size_t kNameLength = 24;
 
 // Top 3 bits of the status byte (offset+2 within a Timbre block) -- see

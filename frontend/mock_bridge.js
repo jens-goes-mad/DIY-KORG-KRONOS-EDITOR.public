@@ -92,8 +92,8 @@
   // entries don't track them), so they'll always decode as their zero/
   // default value here -- fine, no mock UI reads them.
   // Mirrors makeFakeSlotBytes() below, but for the separate SDB1 name
-  // record (PcgFile::nameRecordBytes()'s real 28-byte shape: a 4-byte
-  // marker + 24-byte ASCII name) -- mock entries only have one `label`
+  // record (PcgFile::nameRecordBytes()'s real 28-byte shape: a 24-byte
+  // ASCII name + a 4-byte trailer) -- mock entries only have one `label`
   // field standing in for both a real slot's name AND its params, so this
   // just projects that same label into the name-record shape.
   const NAME_RECORD_SIZE = 28;
@@ -101,7 +101,7 @@
     const bytes = new Uint8Array(NAME_RECORD_SIZE);
     const label = entry.label || "";
     for (let i = 0; i < label.length && i < 24; i++) {
-      bytes[4 + i] = label.charCodeAt(i) & 0xff;
+      bytes[i] = label.charCodeAt(i) & 0xff;
     }
     return bytes;
   }
@@ -114,15 +114,18 @@
     // same bit-packing setlist-editor-comment-and-font.js's encodeSetlistComment() uses.
     const fontValue = entry.fontSize ?? 0;
     const fontLowBits = (fontValue & 2 ? 0x80 : 0) | (fontValue & 1 ? 0x40 : 0);
-    bytes[12] = colorField | fontLowBits | (entry.isProgram ? 0x01 : 0x00);
-    bytes[13] = entry.bank & 0x1f;
-    bytes[14] = entry.number & 0xff;
-    bytes[15] = (entry.holdTime + 1) & 0xff;
-    bytes[16] = Math.max(0, Math.min(127, entry.volume));
-    bytes[17] = fontValue & 4 ? 0x10 : 0x00;
+    // Korg SetList.txt slot layout: name 0-23, params 24-29, Comment 30.
+    const label = entry.label || "";
+    for (let i = 0; i < label.length && i < 24; i++) bytes[i] = label.charCodeAt(i) & 0xff;
+    bytes[24] = colorField | fontLowBits | (entry.isProgram ? 0x01 : 0x00);
+    bytes[25] = entry.bank & 0x1f;
+    bytes[26] = entry.number & 0xff;
+    bytes[27] = (entry.holdTime + 1) & 0xff;
+    bytes[28] = Math.max(0, Math.min(127, entry.volume));
+    bytes[29] = fontValue & 4 ? 0x10 : 0x00;
     const comment = entry.comment || "";
-    for (let i = 0; i < comment.length && 18 + i < SBK_RECORD_SIZE - 1; i++) {
-      bytes[18 + i] = comment.charCodeAt(i) & 0xff;
+    for (let i = 0; i < comment.length && 30 + i < SBK_RECORD_SIZE; i++) {
+      bytes[30 + i] = comment.charCodeAt(i) & 0xff;
     }
     return bytes;
   }
@@ -519,15 +522,15 @@
     // discipline as the real PcgFile::putSongRecordBytes() -- a cached
     // field must never go stale after a direct "raw bytes" write, even in
     // mock mode.
-    entry.color = ((bytes[12] & 0x3c) >> 2) + 1;
-    entry.volume = bytes[16];
+    entry.color = ((bytes[24] & 0x3c) >> 2) + 1;
+    entry.volume = bytes[28];
     // entry.fontSize is the raw kronos::FontSize value now (0-4), matching
     // EditorBridge's own contract (songToValue()) -- this decoded bit-
     // pattern IS that value directly, no name lookup needed.
-    entry.fontSize = (bytes[17] & 0x10 ? 4 : 0) | (bytes[12] & 0x80 ? 2 : 0) | (bytes[12] & 0x40 ? 1 : 0);
-    let end = 18;
+    entry.fontSize = (bytes[29] & 0x10 ? 4 : 0) | (bytes[24] & 0x80 ? 2 : 0) | (bytes[24] & 0x40 ? 1 : 0);
+    let end = 30;
     while (end < bytes.length && bytes[end] !== 0) end++;
-    entry.comment = bytes.slice(18, end).map((b) => String.fromCharCode(b)).join("");
+    entry.comment = bytes.slice(30, end).map((b) => String.fromCharCode(b)).join("");
     markEdited(datasets[datasetId]);
     return ok();
   };
@@ -552,9 +555,9 @@
     if (!entry || !Array.isArray(bytes) || bytes.length !== NAME_RECORD_SIZE) {
       return fail("Couldn't write that Set List slot's name record (wrong size, or index out of range)");
     }
-    let end = 4;
-    while (end < bytes.length && bytes[end] !== 0) end++;
-    entry.label = bytes.slice(4, end).map((b) => String.fromCharCode(b)).join("");
+    let end = 0;
+    while (end < 24 && bytes[end] !== 0) end++;
+    entry.label = bytes.slice(0, end).map((b) => String.fromCharCode(b)).join("");
     markEdited(datasets[datasetId]);
     return ok();
   };

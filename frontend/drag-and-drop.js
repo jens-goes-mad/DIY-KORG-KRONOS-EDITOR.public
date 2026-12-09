@@ -208,3 +208,32 @@ function makeRowDraggable(tr, { zones = false, getPayload, classify, onDrop }) {
     onDrop({ source, zone: verdict.zone ?? hoverZone, shiftKey: shiftHeld(ev) });
   });
 }
+
+// Add-on drag sources (extension point, nothing in this repo uses it): an
+// element outside this app's own tables that can be dragged onto one of
+// them. Its payload goes through the same `draggedRow` side channel, so the
+// tables' classify() sees it while hovering; it must carry
+// `external: "<kind>"` and `datasetId: null` (it belongs to no open
+// dataset) plus whatever the target table checks (a Program: `bankType`).
+// The drop itself goes to the handler registered for that kind
+// (registerExternalDropHandler(); app.js's onDropProgram()), which returns
+// { ok, message } or { ok: false, error }.
+const externalDropHandlers = new Map();
+
+function registerExternalDropHandler(kind, handler) {
+  externalDropHandlers.set(kind, handler);
+}
+
+function makeExternalDragSource(el, getPayload) {
+  if (el.dataset.externalDragSource) return;  // wired once per element
+  el.dataset.externalDragSource = "1";
+  el.draggable = true;
+  el.addEventListener("dragstart", (ev) => {
+    draggedRow = getPayload();
+    ev.dataTransfer.setData("application/json", JSON.stringify(draggedRow));
+    ev.dataTransfer.effectAllowed = "copy";
+  });
+  el.addEventListener("dragend", () => {
+    draggedRow = null;
+  });
+}

@@ -8,18 +8,17 @@ namespace kronos {
 
 namespace {
 
-// Same 24-byte-field-4-bytes-in shape as every other bank record type in
-// this format (Combi, and the rest of Program's own record beyond just
-// the name) -- space/NUL-padded, NOT NUL-terminated, so a full-length
+// The name is the record's first 24 bytes, as in every other bank record
+// type in this format (Combi, Set List names) -- space/NUL-padded, NOT NUL-terminated, so a full-length
 // 24-character name has no terminator at all and trailing NUL/space must
 // be trimmed rather than scanned-for. See docs/content/format/index.md §5.
-constexpr size_t kNameOffset = 4;
+constexpr size_t kNameOffset = 0;
 constexpr size_t kNameLength = 24;
 
 // See ProgramFields::exiAlgorithmType's own doc comment for the full
-// derivation (Prog_EXi_Common.txt's SysEx offset 2857 + this format's
-// confirmed 4-byte marker shift, verified against two real templates).
-constexpr size_t kExiAlgorithmTypeOffset = 2861;
+// derivation (Prog_EXi_Common.txt's SysEx offset 2857 = the record offset,
+// verified against two real templates).
+constexpr size_t kExiAlgorithmTypeOffset = 2857;
 
 }  // namespace
 
@@ -55,23 +54,18 @@ uint64_t hashProgramRecord(const uint8_t* record, size_t recordSize) {
 }
 
 // Same FNV-1a as hashProgramRecord(), skipping the bytes whose value depends
-// on WHERE a Program sits or which instrument saved it rather than on the
-// sound (2026-09-26, checked against real backups -- K1_20260418.PCG vs
-// INIT.PCG: the same Program at another slot differed in exactly these bytes
-// and nothing else in 1,244 of 1,711 same-name pairs):
-//  - bytes 0-3, the record header: slot 0 of a bank carries bank-level
-//    metadata there (0000 0000, 0000 0001, 0000 0002 ... counting up by bank),
-//    other slots hold stale leftover bytes. Never sound data.
-//  - bytes 2692-2693, "Drum Track > Program Number/Bank": a REFERENCE to
-//    another Program slot (Prog_HD-1.txt / Prog_EXi_Common.txt offsets
-//    2688/2689, + this format's +4 shift), which differs whenever two
-//    instruments lay their Programs out differently.
-// `ignoreName` additionally skips the 24-byte name field (bytes 4..27).
+// on WHERE a Program sits rather than on the sound: bytes 2688-2689, "Drum
+// Track > Program Number/Bank" (Prog_HD-1.txt / Prog_EXi_Common.txt), a
+// REFERENCE to another Program slot, which differs whenever two instruments
+// lay their Programs out differently. Checked 2026-12-09 in the true record
+// frame (STATE.md #131), K1_20260418.PCG vs K3/INIT.PCG: of 1,713 same-name
+// pairs at different slots, 1,257 differ in exactly these two bytes and
+// nothing else. (Until then this also skipped "header bytes 0-3", which were
+// the PREVIOUS record's last 4 bytes read 4 bytes early.)
+// `ignoreName` additionally skips the 24-byte name field (bytes 0..23).
 namespace {
 bool isComparedProgramByte(size_t i, bool ignoreName) {
-    constexpr size_t kHeaderBytes = 4;
-    constexpr size_t kDrumTrackRefOffset = 2692;  // 2 bytes: Program Number, Program Bank
-    if (i < kHeaderBytes) return false;
+    constexpr size_t kDrumTrackRefOffset = 2688;  // 2 bytes: Program Number, Program Bank
     if (i == kDrumTrackRefOffset || i == kDrumTrackRefOffset + 1) return false;
     if (ignoreName && i >= kNameOffset && i < kNameOffset + kNameLength) return false;
     return true;
@@ -110,8 +104,8 @@ MultisampleBankKind classifyMultisampleBankUuid(const uint8_t* uuid16) {
 
 // See the header's doc comment for where every offset/value comes from.
 Hd1Multisamples hd1PlayedMultisamples(const uint8_t* record, size_t recordSize) {
-    constexpr size_t kOscillatorModeOffset = 2562;
-    constexpr size_t kZoneOffsets[2] = {2778, 3244};  // OSC1, OSC2
+    constexpr size_t kOscillatorModeOffset = 2558;
+    constexpr size_t kZoneOffsets[2] = {2774, 3240};  // OSC1, OSC2
     constexpr size_t kZoneStride = 22;
     constexpr int kZonesPerOscillator = 8;
     constexpr int kModeSingle = 0, kModeDouble = 1;

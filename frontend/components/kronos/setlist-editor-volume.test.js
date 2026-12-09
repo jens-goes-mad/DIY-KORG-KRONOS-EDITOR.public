@@ -24,7 +24,7 @@ function check(label, actual, expected) {
 const realRecord = hexToBytes(ROLLING_IN_THE_DEEP_RECORD_HEX);
 check("record is the documented SBK1 stride", realRecord.length, RECORD_SIZE);
 
-// Ground truth for this real record: byte+16 = 0x7f (Volume 127) -- confirmed
+// Ground truth for this real record: byte+28 = 0x7f (Volume 127) -- confirmed
 // against the same bytes src/kronos/PcgFile.cpp's readSlotParams() decodes.
 check("decodeSlotVolume matches the real record's confirmed Volume (127)", decodeSlotVolume(realRecord), 127);
 
@@ -37,9 +37,9 @@ check("encodeSlotVolume clamps above 127 down to 127", decodeSlotVolume(encodeSl
 
 const volumeEdited = encodeSlotVolume(realRecord, 42);
 check(
-  "bytes other than +16 are untouched by a Volume edit",
-  Array.from(volumeEdited.slice(0, 16)).concat(Array.from(volumeEdited.slice(17))),
-  Array.from(realRecord.slice(0, 16)).concat(Array.from(realRecord.slice(17)))
+  "bytes other than +28 are untouched by a Volume edit",
+  Array.from(volumeEdited.slice(0, 28)).concat(Array.from(volumeEdited.slice(29))),
+  Array.from(realRecord.slice(0, 28)).concat(Array.from(realRecord.slice(29)))
 );
 
 let threw = false;

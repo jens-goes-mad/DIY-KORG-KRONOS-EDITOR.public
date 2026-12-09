@@ -411,6 +411,15 @@ public:
     std::optional<ProgramCopyError> copyProgramFrom(const PcgFile& src, int srcBank, int srcNumber,
                                                       int dstBank, int dstNumber);
 
+    // The write half of copyProgramFrom(), for a record that doesn't come
+    // from an open file (e.g. an optional add-on's own store): `record` is
+    // one whole Program record of engine `type`. Same rules and same errors
+    // as copyProgramFrom() -- the destination must exist, be an empty slot
+    // (looksLikeEmptyProgramName()) of the same engine type, and take records
+    // of exactly record.size() bytes. Nothing is written on an error.
+    std::optional<ProgramCopyError> placeProgramRecord(const std::vector<uint8_t>& record, ProgramBankType type,
+                                                       int dstBank, int dstNumber);
+
     struct ProgramSwapResult {
         bool ok = false;
         std::string error;             // only set when !ok
@@ -475,8 +484,7 @@ public:
     // would chain (slot 5 -> 4, then the same reference 4 -> 3, ...).
     // Not repointed (same as moveProgramWithinBank()): a Program's own Drum
     // Track Program reference (format doc §5.7) and Timbres stored as Program
-    // 0/0 (TimbreRef::isDefault). Record header bytes 0-3 travel with their
-    // record, as in every other move. `moved` = how many real Programs
+    // 0/0 (TimbreRef::isDefault). Whole records move, as in every other move. `moved` = how many real Programs
     // changed slot (0 = bank already compact, nothing written). Returns
     // ok=false with `error` set if the bank doesn't exist.
     struct CompactBankResult {
@@ -728,8 +736,7 @@ public:
     // side); B's side only adds pairs A's side didn't already cover, plus
     // OnlyInB. Empty/Init slots are skipped (looksLikeEmptyProgramName).
     // "Same content" means hashProgramRecordForComparison() (ProgramDecoder.h):
-    // location-independent -- the record header and the Drum Track Program
-    // reference are ignored, so the same sound in another instrument's backup
+    // location-independent -- the Drum Track Program reference is ignored, so the same sound in another instrument's backup
     // or slot layout matches. findDuplicateProgramsAcrossFiles() uses the same
     // hash (name included).
     // `bankFilter` (empty = none) restricts which banks are LISTED, on
@@ -1461,7 +1468,7 @@ private:
     std::vector<BankLocation> combiBankLocations_;           // [bank number] -> where its records are in data_
 
     // data_ offset of setlists_[i]'s first song record (i.e. right after
-    // that Set List's own 40-byte SBK1 header) -- one entry per setlists_
+    // that Set List's own 24-byte SBK1 name) -- one entry per setlists_
     // index, the exact same value loadFromMemory() already computes as
     // `songsStart` while populating songs[k].params/comment, kept around so
     // songRecordBytes()/putSongRecordBytes() can locate a slot's raw bytes

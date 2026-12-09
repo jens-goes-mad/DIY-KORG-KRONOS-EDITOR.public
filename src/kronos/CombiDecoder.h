@@ -76,27 +76,22 @@ void writeTimbreProgramRef(uint8_t* record, size_t recordSize, int timbreIndex, 
 
 // "Total Effect > Master Volume" (docs/external/KORG/
 // CombiAndSongTimbreSet.txt, SysEx offset 1188, `00~7F` -> `0~127`) --
-// CONFIRMED via this project's own "+4 byte shift from Korg's own SysEx
-// offset to this project's real CBK1 file-record offset" rule, independently
-// re-derived TWICE already elsewhere in this project rather than assumed
-// fresh here: kTimbreBaseOffset above (4806) is exactly Korg's own
-// "Timbre1 > Program Number" SysEx offset (4802) + 4, and TimbreStatus's
-// own offset+2 (see decodeTimbreStatus()) is exactly Korg's own
-// "Timbre1 > Status" SysEx offset (4804) + 4 -- two independent hits on the
-// same +4 shift, applied here a third time: file offset 1188 + 4 = 1192.
+// Korg's SysEx offsets are the record offsets (records framed right since
+// 2026-12-09, STATE.md #131): kTimbreBaseOffset above (4802) is Korg's own
+// "Timbre1 > Program Number" offset, TimbreStatus's offset+2 Korg's
+// "Timbre1 > Status" (4804) -- so Master Volume is at 1188.
 // Returns -1 if `record` is too short to contain this byte.
 int decodeCombiMasterVolume(const uint8_t* record, size_t recordSize);
 
 // One Timbre's own "Volume" (docs/external/KORG/CombiAndSongTimbreSet.txt:
 // "Timbre1 > Volume", SysEx offset 4807, `00~7F` -> `0~127`) -- relative
 // offset 5 from that Timbre's own start (4807-4802), added to
-// timbreByteOffset(timbreIndex) above (which already applies the confirmed
-// +4 shift). CONFIRMED directly against two real, independently-obtained
+// timbreByteOffset(timbreIndex) above. CONFIRMED directly against two real, independently-obtained
 // Kronos backups (`K1_20260418.PCG`/`K2_20260401.PCG`, added 2026-09-20
 // specifically to test this feature): every single one of that day's
 // "Other section differs" Combi divergences -- 20 of them, across entirely
 // different Combi names/banks -- turned out to be this EXACT byte
-// (Timbre1, offset 4811) going from 111 to 103, confirmed to be a real,
+// (Timbre1, offset 4807) going from 111 to 103, confirmed to be a real,
 // normally-distributed field (a histogram scan across all 1792 Combi
 // records in both files shows a real spread of values with 127/max the
 // common default, not a suspicious constant), not a coincidence or a

@@ -66,7 +66,7 @@ detail.
   Program/Combi name, resolved and shown inline -- confirmed against three independent
   named anchors. See §5.
 - **Combi Timbre-to-Program references**: each Combi's 16 Timbres sit at a fixed
-  188-byte stride starting 4806 bytes into the Combi's own record: byte 0 is the
+  188-byte stride starting 4802 bytes into the Combi's own record: byte 0 is the
   referenced Program's number, byte 1 a raw bank code, byte 2 an on/off/engine-type
   status (Internal/External/Ex2/Off). All 20 Program banks now have a confirmed raw
   Combi Timbre bank code, plus 9 more permanently-indexless codes (`GM` and the "g(d)"
@@ -99,7 +99,7 @@ detail.
   See §5.9.
 
 Deliberately **not** solved yet: a handful of reserved bytes whose purpose isn't known
-(byte +17 still has unexplained bits even after Font size/Transpose were found), Drum
+(a Set List slot's byte +29 still has unexplained bits even after Font size/Transpose were found), Drum
 Kits/Wave Sequences/Global settings, and whether a Program's KARMA Switch/Fader Name
 IDs and GE RTP data are safe to copy verbatim (the GE Number names a built-in or a
 `.KGE` User GE, §6.4) -- `copyProgramFrom()` copies them with no special handling. See §8 for the full, numbered list of open questions.
@@ -340,6 +340,23 @@ Program `0..4` = INT-A..E, **`0x8000` = INT-F**, `0x20000 + k` = USER-A + k
 sources for the same answer. Drum Kit (`DBK1`) and Wave Sequence (`WBK1`)
 banks carry the same three words (`0` = INT, `0x20000 + k` = USER-A + k).
 
+**Records start right after these 12 bytes -- CORRECTED 2026-12-09.** Every
+bank chunk's content is exactly `12 + count x size` bytes (all Program, Combi,
+SDB1 and SBK1 banks checked in `K1_20260418.PCG` / `K2_20261202.PCG`). Until
+this date the app read records from content + 8, i.e. 4 bytes early: every
+"record" was the previous record's last 4 bytes (for slot 0: the bank ID)
+plus the real record minus its own last 4 bytes. Reading stayed right
+because every offset had been measured in that frame -- the "+4 shift
+against Korg's SysEx offsets" this document used to apply everywhere was
+this framing error, not a property of the format: **a record's offsets are
+Korg's SysEx offsets** (the name is bytes 0-23). Whole-record writes (copy,
+move, swap, compact, reset) moved the wrong 4 bytes, though: the real last
+4 bytes vary (Programs e.g. `64000000`, `1934a300`, `db00a0f8`; about half
+the Combis `00003f3f`; meaning unknown) and stayed behind, and a write to
+slot 0 hit the bank ID. Verified on a real copy (STATE.md #131); the
+decoded content of all 18 real files was identical before and after the fix.
+Set List slots (SBK1) were additionally misplaced, see §4.2.
+
 ## 3. SDB1 -- Set List names — CONFIRMED
 
 Found by grepping a real backup for known Set List/song names directly
@@ -372,11 +389,10 @@ exposed the real, always-8-byte header underneath -- confirmed directly
 against a real 36MB backup: `numSetlists`/`bytesPerSetlist` land exactly
 where expected, and the whole 128-Set-List table (including all 5 real
 user-named Set Lists in the exact confirmed order, §3.2) decodes correctly
-with this header shape and no other. There are 4 bytes left over between
-the last Set List block and the chunk's own declared end
-(`bytesPerSetlist * numSetlists` is 4 bytes short of the chunk's full
-content size) -- not yet understood, flagged rather than guessed at (see
-open question list).
+with this header shape and no other. The 4 bytes left over
+(`bytesPerSetlist * numSetlists` is 4 bytes short of the chunk's content)
+are a third header word, the bank ID (`0`), see §2.2 -- the Set List blocks
+start at content + 12, not + 8 (corrected 2026-12-09).
 
 ### 3.2 Set List block (129 x 28-byte records)
 
@@ -385,28 +401,22 @@ record 0        the Set List's own name
 records 1..128   its 128 song/program slots, in order
 ```
 
-Every record: `[4-byte marker][24-byte ASCII name, NUL-padded]`.
+Every record: `[24-byte ASCII name, NUL-padded][4-byte trailer]`.
 
-Three marker values seen:
-
-| Marker | Meaning |
+| Trailer | Where |
 |---|---|
-| `00 00 00 00` | Only on the very first record in the whole table (Set List #0's name). |
-| `1e 02 00 00` | Ordinary marker -- a Set List's own name record (#2 onward), and most song slots. |
-| `28 0f 01 00` | Appears on **exactly 128 records total** (one per Set List), always immediately after a name record -- flags "first song slot of a new Set List." This is the *only* way to find where one Set List's name ends and its 128 songs begin -- the name record itself is byte-for-byte indistinguishable from an ordinary record otherwise. |
+| `28 0f 01 00` | The Set List's own name record (record 0) -- all 128 Set Lists. |
+| `1e 02 00 00` | Every song slot (records 1..128) -- all 16,384 in every real file checked. |
 
-**The marker belongs to the slot, not to the song (2026-10-11).** In all 8 real backups with
-Set Lists (K1, K2, INIT, PRELOAD, three `setlist_test*` files, the Narf SETLIST file), every
-first song slot holds `28 0f 01 00` and every other song slot `1e 02 00 00` -- 128 and 16,256
-records respectively, no exception. So whenever this app moves or copies a song (sort, drag
-reorder or copy, Copy Setlist, Compact Setlist), only the 24-byte name moves; the destination
-slot keeps its own marker. Until this date a whole 28-byte record moved, so e.g. sorting a
-Set List carried slot 0's `28 0f 01 00` into another slot and left slot 0 with
-`1e 02 00 00` -- this app re-read such a file fine (it finds slots by fixed stride), but
-whether the Kronos does was never tested; a file saved after a sort or a move into/out of
-slot 0 before this fix may carry misplaced markers.
+**CORRECTED 2026-12-09.** This document used to describe the record as a
+4-byte "marker" *before* the name, with `28 0f 01 00` flagging "the first
+song slot" -- that was the same 4-byte misframing as §2.2: read 4 bytes
+early, slot 0's "marker" is really the Set List record's trailer, and every
+other slot's is the previous slot's `1e 02 00 00`. Since the trailer is the
+same on every slot, moving whole name records would be harmless; this app
+still writes only the 24-byte name (and keeps it equal in SBK1, §4.3).
 
-Unpopulated song slots are empty strings (all-NUL after the marker) --
+Unpopulated song slots are empty strings (an all-NUL name) --
 most factory-default Set Lists (`"Set List 005"` .. `"Set List 127"`) have
 no songs assigned.
 
@@ -416,10 +426,8 @@ placeholder text at all -- just the blank string confirmed above -- so this
 project's own Reset entry feature (`pane-setlist-editor.js`'s
 `resetEntry()`) writes real, hardware-matching blank bytes for the SBK1
 params record, but patches the SDB1 name field specifically to
-`"- Init Setlist -"` (24-byte field, 4-byte marker preserved untouched --
-see the marker table above for why touching it on a Set List's FIRST slot
-specifically would corrupt the list-boundary detection) rather than leaving
-it blank too. Purely a visibility convention so a deliberately-cleared slot
+`"- Init Setlist -"` (the 24-byte name only; the trailer stays) rather
+than leaving it blank too. Purely a visibility convention so a deliberately-cleared slot
 reads differently from one nobody's ever touched -- same reasoning as
 Programs' own `"- Init Program (HD1) -"`/`"- Init Program (EXi) -"` below
 (§5.5), and Combis' `"- Init Combi -"` (not yet written up in this document
@@ -445,7 +453,8 @@ structure. This is the direct ground truth behind why this project's
 reorder/copy operations (`PcgFile::reorderSong()`/`copySetlist()`/
 `sortSetlist()`, see STATE.md) all physically move the 28-byte name +
 542-byte params records themselves rather than writing to some lighter-
-weight order/index field -- there isn't one to write to. It's also why
+weight order/index field -- there isn't one to write to (since 2026-12-09
+the "params record" is the whole 542-byte slot, name included, §4.2). It's also why
 the editor's own on-screen A-Z/Z-A sort buttons (`frontend/pane.js`)
 perform a real, immediate whole-Set-List rewrite rather than a display-
 only convenience (an earlier version of this app got that wrong -- see
@@ -469,8 +478,9 @@ only by a *generic* chunk-tag scan (not a targeted SDB1-only search).
 ```
 offset  field                  sample value
 0       u32be numSetlists      128
-4       u32be bytesPerSetlist  69,416  -- == 40 (header) + 128 * 542
-8..     `numSetlists` Set List blocks, `bytesPerSetlist` bytes each
+4       u32be bytesPerSetlist  69,416  -- == 24 (name) + 128 * 542 + 16 (Set List EQ etc.)
+8       u32be bank ID          0       -- §2.2
+12..    `numSetlists` Set List blocks, `bytesPerSetlist` bytes each
 ```
 
 Previously documented as a 12-byte header with a leading `count` field
@@ -482,12 +492,24 @@ shape, and all 128 Set Lists' worth of slot parameters (2,560 Programs /
 1,792 Combis' worth of references, matching the real maximums exactly)
 decode correctly.
 
-### 4.2 Set List block
+### 4.2 Set List block -- Korg's own layout (CORRECTED 2026-12-09)
 
-A 40-byte name/header record (same idea as SDB1's, more padding before the
-first song), then 128 song records on a **542-byte stride**.
+Per Korg's `docs/external/KORG/SetList.txt` ("Number Of Bytes = 69416"): the
+Set List name (24 bytes), then 128 slots on a **542-byte stride** (offset
+24 + k x 542), then 16 bytes of Set List EQ / control-surface settings
+(69400-69415). A slot is its own name (0-23 -- the same text as SDB1's name
+record in all 16,384 slots of every real file checked), the performance
+params (24-29) and the Comment (30-541).
 
-### 4.3 Song record layout (offsets relative to record start)
+This app used to read a 40-byte "header" (from content + 8) and records on
+the same stride, so its "song record" began 12 bytes into a slot and ran 12
+bytes into the next one: the parameter offsets came out as +12..+18 and the
+slot name's two halves looked like "12 unexplained bytes" at each end. A
+reorder or copy therefore moved half of one slot's name with the next
+slot's params. No saved real file shows such damage (SDB1 and SBK1 names
+agree everywhere), but the writes were wrong; fixed with §2.2's framing.
+
+### 4.3 Slot layout (offsets relative to the slot's start = Korg's SetList.txt)
 
 Confirmed by diffing `setlist_test.PCG`/`setlist_test_2.PCG`, in which the
 project owner set up groups of 4-6 near-identical slots each varying
@@ -495,22 +517,23 @@ project owner set up groups of 4-6 near-identical slots each varying
 
 | Offset | Field | Encoding | Confirmed via |
 |---|---|---|---|
-| +12 | Type + Color + Font size (low 2 bits) | bits 0-1 = Type (0=Combi, 1=Program, 2=Song); bits 2-5 = `4*(color-1)`, 1-based color (this byte's bits 0-5 only -- see §4.4 note); bits 6-7 = Font size's low 2 bits, see §4.4 | Color values `1,2,4,16` -> byte `1,5,13,61`, exact match. Type: **CORRECTED 2026-08-08** -- was documented (and coded) as a single bit (bit0 only, 1=Program/0=Combi); Korg's own SysEx documentation (`docs/external/KORG/SetList.txt`) confirms it's 2 bits, and this project's own code was accidentally still correct for Program-vs-Combi specifically (bit0 alone distinguishes those two), just not for Song (a slot this project has still never observed in a real file) and the unused value 3. |
-| +13 | Bank + Transpose (high 3 bits) | bits 0-4 = bank: for a **Program** slot the raw bank **code** (§6.2 -- same number space as a Combi Timbre's, NOT §5.2's file-order index); for a Combi slot used as-is; bits 5-7 = Transpose's high 3 bits, see §4.4 | Korg's `SetList.txt` gives the range as `00~1E` "INT-A~U-GG" (31 values = §6.2's code space, not 20 indices). **CORRECTED 2026-10-31**: was read as a §5.2 index, which only coincides for INT-A..F. `K1/PRELOAD.PCG`'s Preload Set List slot 10 stores 24 (USER-AA) / 39 = "Human Beat Box Kit" and showed as a bare "24 039"; across all sample files, Program slots only ever hold 0-3 and 17-26, never 6-16 (USER-A..D as indices). Combi slots: values seen (0, 1, 7, 8, 13) all resolve against 14 Combi banks, no evidence of a separate code space. |
-| +14 | Number | program/combi number within that bank (0-127) | see §5 |
-| +15 | Hold Time | `byte = HoldTime + 1` | Values `1,2,3,5` -> byte `2,3,4,6`, exact match. Default/baseline byte value 6 => default Hold Time is 5. |
-| +16 | Volume | raw 0-127, MIDI-style, no transform | Values `0,1,80,127` matched exactly. Default/baseline is 127. |
-| +17 | Font size (high bit) + Transpose (low 3 bits) + Keyboard Track | bit 4 = Font size's high bit, see §4.4; bits 5-7 = Transpose's low 3 bits, see §4.4; bits 0-3 = Keyboard Track (track 1-16), per `docs/external/KORG/SetList.txt` -- not yet decoded anywhere in this app (nothing needs it yet). Bits 0-2 specifically still not independently isolated by this project's own test files. | see §4.4; Keyboard Track per Korg's own SysEx doc, 2026-08-08 |
-| +18.. | Comment | free ASCII text, **512 bytes max** (confirmed 2026-08-08, was assumed to run to the record's own end, 524 bytes), can contain literal `\r\n`; NUL-terminated only if shorter than the full 512 bytes (a full-length comment has no terminator, same convention as this format's name fields) | Multiple test comments matched exactly, incl. multi-line ones; length cap per `docs/external/KORG/SetList.txt` |
+| +0..+23 | Slot name | 24-byte ASCII, NUL-padded -- the same text as the SDB1 name record (§3.2); this app writes both | All 16,384 slots of every real file agree |
+| +24 | Type + Color + Font size (low 2 bits) | bits 0-1 = Type (0=Combi, 1=Program, 2=Song); bits 2-5 = `4*(color-1)`, 1-based color (this byte's bits 0-5 only -- see §4.4 note); bits 6-7 = Font size's low 2 bits, see §4.4 | Color values `1,2,4,16` -> byte `1,5,13,61`, exact match. Type: **CORRECTED 2026-08-08** -- was documented (and coded) as a single bit (bit0 only, 1=Program/0=Combi); Korg's own SysEx documentation (`docs/external/KORG/SetList.txt`) confirms it's 2 bits, and this project's own code was accidentally still correct for Program-vs-Combi specifically (bit0 alone distinguishes those two), just not for Song (a slot this project has still never observed in a real file) and the unused value 3. |
+| +25 | Bank + Transpose (high 3 bits) | bits 0-4 = bank: for a **Program** slot the raw bank **code** (§6.2 -- same number space as a Combi Timbre's, NOT §5.2's file-order index); for a Combi slot used as-is; bits 5-7 = Transpose's high 3 bits, see §4.4 | Korg's `SetList.txt` gives the range as `00~1E` "INT-A~U-GG" (31 values = §6.2's code space, not 20 indices). **CORRECTED 2026-10-31**: was read as a §5.2 index, which only coincides for INT-A..F. `K1/PRELOAD.PCG`'s Preload Set List slot 10 stores 24 (USER-AA) / 39 = "Human Beat Box Kit" and showed as a bare "24 039"; across all sample files, Program slots only ever hold 0-3 and 17-26, never 6-16 (USER-A..D as indices). Combi slots: values seen (0, 1, 7, 8, 13) all resolve against 14 Combi banks, no evidence of a separate code space. |
+| +26 | Number | program/combi number within that bank (0-127) | see §5 |
+| +27 | Hold Time | `byte = HoldTime + 1` | Values `1,2,3,5` -> byte `2,3,4,6`, exact match. Default/baseline byte value 6 => default Hold Time is 5. |
+| +28 | Volume | raw 0-127, MIDI-style, no transform | Values `0,1,80,127` matched exactly. Default/baseline is 127. |
+| +29 | Font size (high bit) + Transpose (low 3 bits) + Keyboard Track | bit 4 = Font size's high bit, see §4.4; bits 5-7 = Transpose's low 3 bits, see §4.4; bits 0-3 = Keyboard Track (track 1-16), per `docs/external/KORG/SetList.txt` -- not yet decoded anywhere in this app (nothing needs it yet). Bits 0-2 specifically still not independently isolated by this project's own test files. | see §4.4; Keyboard Track per Korg's own SysEx doc, 2026-08-08 |
+| +30.. | Comment | free ASCII text, **512 bytes** -- to the slot's very end (30 + 512 = 542), can contain literal `\r\n`; NUL-terminated only if shorter than the full 512 bytes (a full-length comment has no terminator, same convention as this format's name fields) | Multiple test comments matched exactly, incl. multi-line ones; length cap per `docs/external/KORG/SetList.txt` |
 
-Bits 6-7 of +12 and bit 4 of +17 (Font size), and bits 5-7 of +13 and +17
+Bits 6-7 of +24 and bit 4 of +29 (Font size), and bits 5-7 of +25 and +29
 (Transpose), overlap with fields already documented above (Color, Bank) --
 **always mask to the bits you actually own when reading or writing any of
 these four fields**. A naive full-byte read of Bank/Color would silently
 produce wrong values on any real slot that also has a non-default Font
 size or Transpose set. Presumably Korg packed fields this tightly because
 the format predates spare bytes being cheap -- see the open questions
-list for what bit 3 and bits 0-2 of +17 might still be doing.
+list for what bit 3 and bits 0-2 of +29 might still be doing.
 
 ### 4.4 Font size and Transpose — CONFIRMED
 
@@ -521,10 +544,10 @@ see below) with the exact real values used confirmed on real hardware.
 Both fields turn out to be a handful of bits packed across two otherwise-
 unrelated bytes rather than living in one clean byte of their own.
 
-**Font size** -- 3 bits, split across +12's top 2 bits and +17's bit 4:
+**Font size** -- 3 bits, split across +24's top 2 bits and +29's bit 4:
 
 ```
-value = ((byte17 >> 4) & 1) * 4 + ((byte12 >> 7) & 1) * 2 + ((byte12 >> 6) & 1) * 1
+value = ((byte29 >> 4) & 1) * 4 + ((byte24 >> 7) & 1) * 2 + ((byte24 >> 6) & 1) * 1
 0 = S (the true baseline/default -- zero extra bits set)
 1 = XS
 2 = M
@@ -533,10 +556,10 @@ value = ((byte17 >> 4) & 1) * 4 + ((byte12 >> 7) & 1) * 2 + ((byte12 >> 6) & 1) 
 ```
 
 **Transpose** -- a 6-bit two's-complement signed value (range -32..+31),
-high 3 bits in +13's top 3 bits, low 3 bits in +17's top 3 bits:
+high 3 bits in +25's top 3 bits, low 3 bits in +29's top 3 bits:
 
 ```
-unsigned6 = ((byte13 >> 5) & 0x7) << 3 | ((byte17 >> 5) & 0x7)
+unsigned6 = ((byte25 >> 5) & 0x7) << 3 | ((byte29 >> 5) & 0x7)
 transpose = unsigned6 >= 32 ? unsigned6 - 64 : unsigned6
 ```
 
@@ -548,19 +571,19 @@ round-trips exactly through this formula, no exceptions.
 (`0x41, 0x01, 0xc1, 0x01`, recorded as unsolved) was never from isolated
 Font-size-only slots at all -- confirmed on real hardware. Those
 byte values are exactly the Color-sweep test's own edge-case slots
-(colors 17, 1, 49, 1 -- byte `+12`'s bits 6-7 set to non-zero, which the
+(colors 17, 1, 49, 1 -- byte `+24`'s bits 6-7 set to non-zero, which the
 plain Color formula misreads as "colors beyond the documented 1-16
 range" precisely because those bits are Font size's, not Color's). The
-old Transpose partial fit (`byte(+16-ish) = (transpose*32) mod 256`,
-matched only for small values) is also now explained: that's `+17`'s top
+old Transpose partial fit (`byte(+28-ish) = (transpose*32) mod 256` (old 12-late offsets, translated),
+matched only for small values) is also now explained: that's `+29`'s top
 3 bits, the low half of the real 6-bit value -- it looked right for
-small transpose values because the high 3 bits (in `+13`) happened to
+small transpose values because the high 3 bits (in `+25`) happened to
 still be 0 for those, and broke down for larger values because the high
 half lives in a completely different byte.
 
 ### 4.5 Color names — CONFIRMED
 
-The `color` field (+12, bits 2-5, see §4.3) is 1-based, 1-16. Confirmed
+The `color` field (+24, bits 2-5, see §4.3) is 1-based, 1-16. Confirmed
 against real Kronos hardware (2026-08-06, via `tools/
 generate_setlist_test_matrix.{js,cpp}`'s Group 5, one real color written
 to a Set List slot per value 1-16, checked by eye on the device) -- and
@@ -779,7 +802,11 @@ known-good template for a future "clear a Program slot" feature -- see
 `resources/Init-Program-HD1.raw`/`Init-Program-EXi.raw`, both 4960 bytes,
 extracted from a representative slot in `setlist_test_2.PCG` and confirmed
 byte-identical against the same two names' records in the independently-
-different `test_1.PCG`. That write path exists now (see `STATE.md`
+different `test_1.PCG`. **Re-cut 2026-12-09** in the true record frame
+(§2.2): both bodies match real Init Program slots in `setlist_test_2.PCG`
+(HD-1: 88 slots, EXi: 81), each with one consistent last 4 bytes
+(`00000000` / `00001800`) -- the old files had the previous record's tail
+in front instead. That write path exists now (see `STATE.md`
 entries 32/33): the Duplicates panel's "keep this one" button clears every
 OTHER duplicate to the matching template and repoints Combi/Set List
 references to the kept slot.
@@ -844,13 +871,11 @@ an explicit legend for this:
 SysEx offset **2857**, range `00~09` (`Off~EP-1`, matching both legend
 endpoints exactly), within a table whose own header states
 `EXi Program Size: 4960 byte` -- exactly this project's own independently-
-confirmed real Program record size (§5.5). That match, plus this format's
-established "4-byte marker before every field block" shape (`kNameOffset`
-in `ProgramDecoder.cpp`), predicted a `sysexOffset + 4` shift -- **verified
-directly**, not just inferred, against the two real, byte-extracted
-templates already in `resources/`:
+confirmed real Program record size (§5.5); the SysEx offset is the record
+offset (§2.2) -- **verified directly**, not just inferred, against the two
+real, byte-extracted templates in `resources/`:
 
-| File | file offset 2861 (EXi1 Algorithm) | file offset 3913 (EXi2 Algorithm) |
+| File | offset 2857 (EXi1 Algorithm) | offset 3909 (EXi2 Algorithm) |
 |---|---|---|
 | `Init-Program-HD1.raw` | `0` (Off) | `0` (Off) |
 | `Init-Program-EXi.raw` | `2` (**AL-1**) | `0` (Off) |
@@ -862,7 +887,7 @@ plain signed range `-60~+60` centered at raw `0`) reads a plausible `0` in
 the same template -- three independent checks landing exactly where
 predicted, not one coincidental match.
 
-A second, identical field exists at SysEx offset 3909 (file offset 3913,
+A second, identical field exists at SysEx offset 3909 (= record offset,
 `EXi2 Common > Algorithm Type`) -- a Program can apparently layer two
 independent EXi engines. Only EXi1 is currently decoded
 (`ProgramFields::exiAlgorithmType`, `src/kronos/ProgramDecoder.h`); EXi2 is
@@ -876,13 +901,13 @@ test across two files: the same Program at another slot, or in another instrumen
 differs in a few bytes that describe *where it sits* rather than *what it sounds like*. Found
 by comparing same-named Programs in `K1_20260418.PCG` against a factory-state `INIT.PCG`
 (1,711 names occurring once in each file): in **1,244** of those pairs the *only* differing
-bytes were the two below, and the layout behind them was checked against the two real files'
-own record headers.
+bytes were the ones below. Re-checked 2026-12-09 in the true record frame (§2.2): of 1,713
+same-name pairs at different slots, **1,257** differ in exactly bytes 2688-2689 and nothing
+else -- the "record header" this table used to list was the previous record's tail.
 
 | File offset | Meaning | Evidence |
 |---|---|---|
-| **0-3** | The record header (the 4-byte marker before the name, see `kNameOffset` above). Slot 0 of each bank carries small counter-like values that change with the bank (`0000 0001`, `0000 0002`, ..., `0002 0000`, `0002 0001`, ...); other slots hold `0000 0000` or stale leftover bytes (e.g. `db 00 a0 f8`). Never sound data. | Header dumped for slots 0 and 1 of every bank in `INIT.PCG`. Exact meaning not decoded. |
-| **2692-2693** | **Drum Track > Program Number / Program Bank** -- a *reference* to another Program slot. Prog_HD-1.txt and Prog_EXi_Common.txt both list them at SysEx offsets **2688 / 2689** (`Program Number` `00~7F`, `Program Bank` `00~1E`, `INT-A~U-GG`); + the format's usual `+4` shift = 2692 / 2693. | Same field in both engine references; the only bytes that differed in 1,244 same-sound pairs. Two instruments with different slot layouts point the Drum Track at different slots. |
+| **2688-2689** | **Drum Track > Program Number / Program Bank** -- a *reference* to another Program slot. Prog_HD-1.txt and Prog_EXi_Common.txt both list them at SysEx offsets **2688 / 2689** (`Program Number` `00~7F`, `Program Bank` `00~1E`, `INT-A~U-GG`). | Same field in both engine references; the only bytes that differed in 1,257 same-sound pairs. Two instruments with different slot layouts point the Drum Track at different slots. |
 
 `hashProgramRecordForComparison()` (`src/kronos/ProgramDecoder.cpp`) hashes the record *without*
 those bytes (and, on request, without the 24-byte name field) -- used by the cross-file
@@ -891,7 +916,7 @@ detection, resolve) keep using the byte-exact `contentHash`.
 
 **Not yet explained:** other bytes still differ between many same-named Programs -- e.g. a
 recurring rotating bit pattern (`40 20 10 08 04 02 81`) in otherwise unused regions, and a
-block around file offsets 3916-3949 in 296 of the pairs above -- so identical-*sounding*
+block around offsets 3912-3945 in 299 of the pairs above -- so identical-*sounding*
 Programs saved from different instrument states are often not byte-identical, and a
 "Modified twin" in the Differences search can mean a tiny (even garbage-byte) difference.
 These are not masked: without a decoded reason, hiding them would be a guess.
@@ -899,16 +924,16 @@ These are not masked: without a decoded reason, hiding them would be a guess.
 ### 5.8 HD-1 multisample references -- which sample bank a Program plays, CONFIRMED 2026-09-28
 
 An HD-1 Program names every multisample it plays by **bank UUID + multisample number**, per
-velocity zone. Offsets are from Korg's own `Prog_HD-1.txt` (SysEx offset + the usual `+4`
-shift); the byte order of MS Number and the raw Oscillator Mode codes 2/5 were read off real
+velocity zone. Offsets are Korg's own `Prog_HD-1.txt` SysEx offsets (= record offsets,
+§2.2); the byte order of MS Number and the raw Oscillator Mode codes 2/5 were read off real
 data, not stated by Korg. **HD-1 layout only** -- an EXi Program has Step Sequence data at
 these offsets (`Prog_EXi_Common.txt`); EXi's own MOD-7 `[PCM]` section has separate, bit-packed
 multisample fields that are not decoded.
 
 | File offset | Field | Evidence |
 |---|---|---|
-| **2562**, bits 2-0 | **Oscillator Mode**: 0 Single, 1 Double, 2 Drums, 5 Double Drums | Korg lists the four names (Parameter Guide p. 54) and range `00~05`; raw 2 = every single-kit Program, raw 5 = every two-kit "Dry/Amb" Program in the Narf file. |
-| **2778** (OSC1), **3244** (OSC2) | 8 zones x 22 bytes, same shape for both oscillators: `+0` bits 1-0 **MS Type** (0 Off, 1 Multisample, 2 Wave Sequence), `+1..16` **MS Bank UUID**, `+18..19` **MS Number**, little-endian | The real `Init-Program-HD1.raw` holds OSC1 Zone1 = Multisample from `4b4f5247-...-4d530000` (ROM, below). Little-endian MS Numbers resolve to the matching multisample name in `SGC SAMPLES.KSC`'s manifest for 11 of the Narf file's Programs checked by hand (Rosanna Hit -> MS44, Forum Bari Sax -> MS17, Trumpet Section -> MS15, ...). |
+| **2558**, bits 2-0 | **Oscillator Mode**: 0 Single, 1 Double, 2 Drums, 5 Double Drums | Korg lists the four names (Parameter Guide p. 54) and range `00~05`; raw 2 = every single-kit Program, raw 5 = every two-kit "Dry/Amb" Program in the Narf file. |
+| **2774** (OSC1), **3240** (OSC2) | 8 zones x 22 bytes, same shape for both oscillators: `+0` bits 1-0 **MS Type** (0 Off, 1 Multisample, 2 Wave Sequence), `+1..16` **MS Bank UUID**, `+18..19` **MS Number**, little-endian | The real `Init-Program-HD1.raw` holds OSC1 Zone1 = Multisample from `4b4f5247-...-4d530000` (ROM, below). Little-endian MS Numbers resolve to the matching multisample name in `SGC SAMPLES.KSC`'s manifest for 11 of the Narf file's Programs checked by hand (Rosanna Hit -> MS44, Forum Bari Sax -> MS17, Trumpet Section -> MS15, ...). |
 
 **What a bank UUID means** -- Korg's `KRONOS_MIDI_SysEx.txt`: byte 15 bit 0 is only a mono/stereo
 flag; `00..00` and `00..01` are reserved invalid; ROM, "Smp: Old RAM" and EXs1-126 use the fixed
@@ -1072,8 +1097,8 @@ both sources agree at every point they overlap.
 
 ### 6.1 Layout
 
-16 fixed-size 188-byte blocks starting 4806 bytes into the Combi's own
-record (i.e. `recordOffset + 4806 + timbreIndex * 188`), regardless of how
+16 fixed-size 188-byte blocks starting 4802 bytes into the Combi's own
+record (i.e. `recordOffset + 4802 + timbreIndex * 188`, Korg's own SysEx offset, §2.2), regardless of how
 many Timbres are actually in use -- this stride does **not** vary with
 content, an earlier "variable-length" theory was tested and disproven.
 Decoded fields within each block:
@@ -1323,18 +1348,18 @@ how, not just the final answer.
 ### 6.4 KARMA GE and Drum Track pattern references — GE byte order and User GE mapping CONFIRMED (2026-11-15)
 
 A KARMA module plays a **GE** (Generated Effect), named by number. Fields per Korg's
-own tables, file offset = Korg's SysEx offset + 4 (the same shift as the Timbres, §6.1):
+own tables; the record offset is Korg's SysEx offset (§2.2):
 
-| Record | Field | Korg offset | File offset | Value |
-|---|---|---|---|---|
-| Combi (`CombiAndSongTimbreSet.txt`) | KARMA Module A/B/C/D GE Number | 1814 / 2558 / 3302 / 4046 | +4 | u16 **little-endian**, `0000~0DFF` |
-| Program (`Prog_HD-1.txt`, `Prog_EXi_Common.txt`) | KARMA Module GE Number (one module) | 1814 | 1818 | same |
-| Combi and Program | Drum Track Pattern Number / Pattern Bank | 1292 / 1294 | +4 | u16 LE `0~999` / byte, 0 Preset, 1 User |
-| Combi (Program: fixed On) | KARMA Module A/B/C/D "Run GE" | 2108 / 2852 / 3596 / 4340, bit 5 | +4 | 1 = runs, 0 = muted (Parameter Guide: "The Run settings are stored with the combination") |
+| Record | Field | Offset (Korg = record) | Value |
+|---|---|---|---|
+| Combi (`CombiAndSongTimbreSet.txt`) | KARMA Module A/B/C/D GE Number | 1814 / 2558 / 3302 / 4046 | u16 **little-endian**, `0000~0DFF` |
+| Program (`Prog_HD-1.txt`, `Prog_EXi_Common.txt`) | KARMA Module GE Number (one module) | 1814 | same |
+| Combi and Program | Drum Track Pattern Number / Pattern Bank | 1292 / 1294 | u16 LE `0~999` / byte, 0 Preset, 1 User |
+| Combi (Program: fixed On) | KARMA Module A/B/C/D "Run GE" | 2108 / 2852 / 3596 / 4340, bit 5 | 1 = runs, 0 = muted (Parameter Guide: "The Run settings are stored with the combination") |
 
 **Run GE checked against real bytes**: Korg's Program tables give it as fixed On,
 and it is set in all 6,656 Programs of `K1_20260418.PCG`, `K1/PRELOAD.PCG` and the
-Narf K2 file -- which also confirms the +4 shift this far into the KARMA block.
+Narf K2 file -- which also confirms the offsets this far into the KARMA block.
 (`KARMA Fx Switch`, byte 1306 bit 7, is *not* the front-panel KARMA ON/OFF state
 as one might guess: set in only 4 of `K1/PRELOAD.PCG`'s 1,792 Programs. What
 stores that switch is still open.)
@@ -1497,7 +1522,7 @@ Recorded here for later, even though nothing below is wired into
    this project's understanding of SDB1/SBK1/PBK1/MBK1/CBK1's own content,
    caused by a bug in chunk-level parsing that happened to cancel out
    end-to-end until that bug was fixed on its own.
-3. Byte +17's bits 0-2 (§4.3) -- **still open**, though bit 3 is now
+3. Set List slot byte +29's bits 0-2 (§4.3) -- **still open**, though bit 3 is now
    resolved (see §4.3: Keyboard Track, bits 3-0). Korg's own SysEx
    parameter documentation (`docs/external/KORG/SetList.txt`) plus a
    direct byte-level check confirm bits 3-0 of this byte are Keyboard
@@ -1628,11 +1653,11 @@ Recorded here for later, even though nothing below is wired into
 17. **Set List name / Comment length limits on real hardware -- UNCONFIRMED**
     (the project owner's recollection, 2026-08-07, moved here from STATE.md
     on 2026-09-30): a slot's name (SDB1, §3) is single-line and truncated at
-    24 characters -- matches the byte layout exactly (28-byte record minus
-    the 4-byte marker), but the device's behavior when typing past it is
-    untested; the Comment reportedly truncates at 512 characters, while the
-    byte layout allows 523 (542-byte record - 18-byte offset - NUL, which
-    the Comment encoder enforces). The 11-byte gap needs an isolated
+    24 characters -- matches the byte layout exactly (the 24-byte name
+    field), but the device's behavior when typing past it is
+    untested; the Comment reportedly truncates at 512 characters, which is
+    exactly its field (slot bytes 30-541, §4.2 -- the "523 bytes" this item
+    used to quote came from reading slots 12 bytes late). Still needs an isolated
     hardware test (write exactly 512 and 523 characters, see what the
     device shows).
 

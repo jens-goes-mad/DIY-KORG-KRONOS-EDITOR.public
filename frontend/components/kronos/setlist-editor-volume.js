@@ -14,11 +14,11 @@
 // side of the same derivation.
 //
 // Volume, unlike Color/Font size/Transpose, is a clean unpacked byte at
-// +16 -- no masking needed, but still routed through the same
+// +28 -- no masking needed, but still routed through the same
 // decode/encode shape as this file's siblings for a consistent editor
 // interface.
 export const RECORD_SIZE = 542; // SBK1 song record stride (docs/content/format/index.md §4.2), same as setlist-editor-comment-and-font.js
-const VOLUME_OFFSET = 16; // docs/content/format/index.md §4.3 -- a plain byte, 0-127 MIDI-style
+const VOLUME_OFFSET = 28; // docs/content/format/index.md §4.3 -- a plain byte, 0-127 MIDI-style
 
 function checkLength(bytes, fnName) {
   if (bytes.length !== RECORD_SIZE) {
@@ -32,7 +32,7 @@ export function decodeSlotVolume(bytes) {
   return bytes[VOLUME_OFFSET];
 }
 
-// Returns a NEW 542-byte Uint8Array: byte +16 set to `volume` (clamped to
+// Returns a NEW 542-byte Uint8Array: byte +28 set to `volume` (clamped to
 // 0..127), every other byte byte-identical to the input -- no masking
 // needed, this byte isn't shared with any other field.
 export function encodeSlotVolume(bytes, volume) {
