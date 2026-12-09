@@ -308,6 +308,17 @@ body {
   min-width: 0;
 }
 
+/* Empty in this repo -- an add-on's slot (pane.js's announceDataset()). */
+.dataset-select-row .pane-header-extras {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.dataset-select-row .pane-header-extras:empty {
+  display: none;
+}
+
 .dataset-select-row .unload-dataset-button,
 .dataset-select-row .save-file-button {
   flex: none;

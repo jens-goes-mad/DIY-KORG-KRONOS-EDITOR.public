@@ -874,6 +874,7 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
         <div class="select is-small is-fullwidth dataset-select-wrap">
           <select class="dataset-select"></select>
         </div>
+        <span class="pane-header-extras"></span>
         <button class="button is-small unload-dataset-button" type="button" disabled title="Free this dataset from memory -- warns first if it has unsaved changes">Unload</button>
         <button class="button is-small save-file-button" type="button" disabled title="Save this pane's dataset -- its current in-memory bytes, including any unsaved edits -- to a .PCG/.SNG file via a native Save dialog">Save As...</button>
       </div>
@@ -899,6 +900,7 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
   `;
 
   const datasetSelect = root.querySelector(".dataset-select");
+  const headerExtras = root.querySelector(".pane-header-extras");
   const unloadDatasetButton = root.querySelector(".unload-dataset-button");
   const saveFileButton = root.querySelector(".save-file-button");
   const navBackButton = root.querySelector(".nav-back-button");
@@ -1251,6 +1253,26 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
     await libraryPanels.onDatasetChanged();
     await internalsPanel.onDatasetChanged();
     updateCategoryTabAvailability();
+    announceDataset(displayName);
+  }
+
+  // Extension point for an optional add-on (nothing in this repo uses it):
+  // the empty `.pane-header-extras` slot beside the dataset selector, plus a
+  // "pane-dataset-shown" window event whenever the dataset shown here
+  // changes or was just saved. The slot also carries the current dataset as
+  // data-dataset-id / data-path, for an add-on that loads after the event.
+  // `path` is the file the dataset was opened from ("" when none shown).
+  function announceDataset(path) {
+    if (currentDatasetId == null) {
+      delete headerExtras.dataset.datasetId;
+      delete headerExtras.dataset.path;
+    } else {
+      headerExtras.dataset.datasetId = String(currentDatasetId);
+      headerExtras.dataset.path = path || "";
+    }
+    window.dispatchEvent(new CustomEvent("pane-dataset-shown", {
+      detail: { paneId, slot: headerExtras, datasetId: currentDatasetId, path: currentDatasetId == null ? "" : path || "" },
+    }));
   }
 
   // Back to the "nothing selected" state -- used both for the dataset-select's
@@ -1266,6 +1288,7 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
     await libraryPanels.onDatasetChanged();
     await internalsPanel.onDatasetChanged();
     updateCategoryTabAvailability();
+    announceDataset("");
   }
 
   // "Unload" (pane header, beside the dataset selector) -- frees this
@@ -1331,6 +1354,7 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
     }
     showToast(`Saved to ${result.path}`);
     log(`[Pane ${paneId}] Saved to ${result.path}`);
+    announceDataset(headerExtras.dataset.path);  // the file on disk may have just changed
   });
 
   datasetSelect.addEventListener("change", async () => {

@@ -2446,9 +2446,9 @@ App / UI:
     sample icon yet (#110).
 
 To check on real hardware (owner, noted 2026-09-30):
-  - Sample bank UUID stability (noted 2026-10-14, owner doesn't know): load
-    the same `.KSC` twice (or on K1 and K2), save, compare the bank UUID in
-    the Programs that use it. Phases 2-5 of the KSC plan match on it.
+  - ~~Sample bank UUID stability~~ ANSWERED 2026-12-09: K1, K2, K3 are three
+    independent units (owner) and all reference the JB bank with the same
+    UUID as its 2021 KSC -- the UUID belongs to the bank (format doc §5.8).
   - PRELOAD.KSC lists only part of each EXs library (e.g. 70 of EXs3's 202
     multisamples): is that what is loaded on the unit (partial EXs load)?
   - K1_20260418.PCG: are the Programs that play "Smp: Old RAM" (Sampling-
@@ -2644,6 +2644,7 @@ Archived entries (full text in STATE-ARCHIVE.md):
   #126 [BUILT, 2026-12-06] Cross-dataset Combi copy panel (combi-cross-dataset-panel.js), owner's refactor: the "Timbres" list is gone (redundant); each missing Program's row is titled "T01, T08: <name> U-FF 067 (EXi)" (the Timbres playing it, no outer brackets) and the rows are in Timbre order; one button per candidate destination bank (`.bank-filter-row`/`.bank-filter-button`, the panes' filter look) places every missing Program of that engine as a block into consecutive free slots from the first position the run fits, disabled when none exists. Checked headless (Chrome) with the real analysis of Narf "Money For Nothing" -> K2_20260401.PCG U-G 127: buttons U-DD (EXi), U-GG (EXi), U-G (HD-1), U-EE (HD-1), equal width; U-DD + U-EE give U-DD 032-036 / U-EE 015-017 (the owner's own manual placement); a bank with no 5-slot run disables its button. Dead .cross-dataset-dep-* CSS removed. Follow-up (same day): dropdowns share one left edge (bank label fixed 3.5em, was its own width); footer [Cancel] [Apply] [Revert] -- Revert clears every choice (buttons unpressed, dropdowns on the placeholder), disabled while nothing is chosen; checked headless (press U-DD + U-EE -> Revert -> 0 chosen, a hand pick still works).
   #127 [BUILT, 2026-12-06] App icon for the macOS Release bundle: platform/macos/AppIcon.svg (original design: the two panes with a transfer arrow over a keyboard, accent orange, no Korg name/logo) -> AppIcon.icns (sips + iconutil, recipe in platform/macos/README.md), CFBundleIconFile in Info.plist.in, copied to Contents/Resources by CMake. Checked: build-release/kronos_editor.app's Finder icon (NSWorkspace iconForFile) is the new one. Not covered: the Debug build/kronos_editor (a bare executable keeps Finder's "exec" icon), the Windows .exe (needs an .ico + .rc), Linux.
   #128 [FIXED + FOUND, 2026-12-06] From reading PCG Tools' C# source (DaBlick/PCG-Tools, LGPL, read only; docs/references/README.md): (1) The checksum of #124 is in EVERY data chunk, not only the banks -- SBK1 12/12, SDB1 12/12, DPN1/DPD1, DPV1 246/246 (my first check never looked inside SLD1/STL1). So every Set List edit saved until now also left stale checksums; chunkHasChecksum() now lists all 11 tags; the 16 unedited real PCGs re-save byte-identical; testSaveUpdatesBankChecksums() covers SDB1/SBK1. (2) Bank headers carry a bank ID (INT-F = 0x8000) that matches DIV1's numbering in all 18 files (format §2.2). (3) Drum Kit and Wave Sequence references are the zone's MS Number field: 110/110 kit refs and 252/252 WS refs in K1/PRELOAD.PCG name-check (format §5.10); WS numbers are absolute. (4) DPI1 = User Drum Track patterns (per PCG Tools, not decoded). Open: checksum flag byte 7 (PCG Tools) vs 8; OS 1.5/1.6 INI2/INI3 checksum copies. Nothing on KARMA GEs.
+  #129 [BUILT, 2026-12-09] Pane header extension slot: an empty `.pane-header-extras` span between the dataset selector and Unload (hidden while empty), plus a "pane-dataset-shown" window event {paneId, slot, datasetId, path} after every dataset switch, reset and Save As (pane.js announceDataset()); the slot also carries data-dataset-id/data-path for a script that loads later. Nothing in this repo fills it -- a generic hook like bridge/EditorExtension.h, used by the private module.
 
 --- OPEN: IDEAS AND IMPROVEMENTS ---
 
@@ -2988,3 +2989,95 @@ by which repo the eventual work would actually land in. Created 2026-09-22.
   - First iteration: edit counter + store + two-column toolbar with the PGM
     dropdown for the Differences categories. Then Duplicates, Compare PROG, and
     the COMBI tab.
+
+- **RFC (2026-12-07): hardening the CHOC <-> JS application layer with QuickJS
+  (OPEN, nothing in the repo changed -- only a throwaway spike in the session
+  scratchpad).** Project owner's framing: "harden our application layer of
+  CHOC and JS by QuickJS". Read here as: use CHOC's own QuickJS engine
+  (`choc/javascript/`, upstream, same commit we vendor) as a HEADLESS JS
+  runtime in `ctest` -- for the frontend's tests and for the bridge contract --
+  NOT as a second engine inside the shipping app (see Non-goals).
+  **Verified facts (spike, real bytes, no guessing):**
+  - Our vendored CHOC (a08bfd8) leaves out `choc/javascript/`. Upstream's
+    `choc_javascript.h` + `choc_javascript_QuickJS.h` (~2.2 MB amalgamated
+    QuickJS, MIT) at EXACTLY a08bfd8 are byte-identical to upstream `main`
+    today, and compile against our vendored tree unchanged (clang++ -O1:
+    ~27 s for the one TU, ~940 KB test binary).
+  - `Context::runModule(code, resolver)` runs our ES-module tests as they are.
+    A ~40-line runner (console.log/error + `process.exit` shims, resolver =
+    "read the file relative to the test") ran **all 205 `*.test.js` files**
+    -- this repo's `frontend/` (incl. the 4 Setlist codecs, setlist-print),
+    the private module's `frontend/` (sgx2-codec, exi-common-codec 332 checks,
+    every per-effect `codec.test.js`), and SHARED's `demo-script.test.js` --
+    all exit 0, 2-42 ms each. Negative controls: a forced failing check -> exit
+    1 with the FAIL line; a missing import / thrown error -> exit 2.
+  - **Pitfall found:** CHOC's QuickJS `pumpMessageLoop()` is an empty
+    function and nothing in the wrapper calls `JS_ExecutePendingJob`, so any
+    `await`/`.then` silently never runs. `cross-dataset-results.test.js` (async
+    IIFE, plain script) printed NOTHING and still "passed" exit 0. Fix,
+    verified: construct `quickjs::QuickJSContext` ourselves (the
+    `Context(std::unique_ptr<Pimpl>)` ctor is public), keep the raw pointer,
+    drain `JS_ExecutePendingJob(raw->runtime, ...)` after the run -> 7 jobs,
+    "33 passed, 0 failed". `JS_SetMemoryLimit`/`JS_SetMaxStackSize` reachable
+    the same way. Consequence for the runner: drain jobs, AND treat "no
+    summary line printed" as failure, never as success.
+  - **The bridge coerces silently** (`intArg()`/byte readers in
+    EditorBridge.cpp, probed with real `choc::json::parse` + the same
+    `getWithDefault<double>` path): `"3"` -> 3, `true` -> 1, `2.9` -> 2,
+    `-0.5` -> 0, `{}` -> -1, 2^32 -> INT_MIN (float->int out of range is UB);
+    a record byte 300 -> 44, -1 -> 255 (also UB), 255.7 -> 255. JS
+    `undefined`/`NaN`/`Infinity` all serialize to `null` -> fallback -1
+    (safe, range checks refuse it). So a frontend bug passing a string or a
+    float bank/number acts on a REAL slot instead of failing, and a codec bug
+    producing an out-of-range byte gets written as a different byte.
+  - CHOC's `WebView::invokeBinding` turns any C++ exception into a bare
+    `reject()` -- no message reaches the JS side.
+  **Proposal, in small steps (each its own commit, each proven before the
+  next):**
+  1. **Headless JS tests in ctest** (the "Current top priority" in CLAUDE.md
+     -- the `.test.js` half is "Not built yet"). Vendor `choc/javascript/`
+     from a08bfd8 (record in CHOC_VERSION.txt). One `js_test_runner`
+     executable (QuickJS compiled once, its own TU, test-only -- never linked
+     into kronos_editor), job-queue drain + memory/stack limits + a timeout
+     via `Context::cancel()`, missing-summary = fail. CMake globs `*.test.js`
+     -> one `add_test()` per file. Plain-script tests (cross-dataset-
+     results) get a `// @concat: cross-dataset-results.js` header the runner
+     honours, replacing the cat | osascript recipe. Ends the "no node here"
+     workaround (memory note) for good.
+  2. **Strict bridge arguments.** Replace `intArg()`/`bytesArg()` & co. with
+     checked readers: integer-valued number in a stated range, else a
+     `makeError("arg 2 (bank): expected integer 0..N, got \"3\"")`; bytes must
+     be integers 0..255, exact length where the record size is known. Plus
+     one try/catch per binding in `bindEditorBridgeFunctions()` returning
+     `makeError(e.what())` instead of CHOC's message-less reject. C++ tests
+     for the readers in pcg_file_test style.
+  3. **Bridge contract tests from JS.** `bindEditorBridgeFunctions()` is
+     templated over a "binder" (anything with `bind(name, fn(ValueView))`):
+     the WebView in the app, a QuickJS adapter (ArgumentList -> Value array)
+     in tests. Then JS test scripts call the REAL EditorBridge with a real
+     fixture .PCG exactly as the frontend does (`await getEntries(1, 0)`):
+     return shapes, `{ok:false}` paths, and a small table of hostile
+     arguments (strings, floats, 2^32, 300-byte, wrong record length) that
+     must all be refused with the dataset left byte-identical (`isDirty` false,
+     save == original). Also the place to check `mock_bridge.js` (1,447 lines,
+     hand-maintained) against the real shapes so it can't drift unseen.
+  **Glue rule (CLAUDE.md, D12):** the runner (step 1) and the binder adapter
+  (step 3) are app-agnostic glue the Maschine editor would use identically
+  (SHARED's own `demo-script.test.js` already ran under the spike) -> they
+  belong in `SHARED/desktop/jstest/` with a `jstest.cmake`
+  (`diy_js_tests(<dir>...)`), same shape as `demo/demo.cmake`, CHOC from the
+  app's own include path. The strict arg readers (step 2) and the binding
+  list stay here (Kronos-specific).
+  **Non-goals:** QuickJS inside the shipping app (a second engine next to
+  WebKit, ~2 MB, two places one codec could behave differently -- the
+  WebView stays the only runtime for real UI); DOM/`.test.html` harnesses
+  (stay browser-only; headless Chrome remains the tool there); fuzzing
+  beyond a fixed hostile-argument table until step 3 shows it's needed.
+  **Open for the owner:** (a) step order -- 1 is pure win, 2 changes visible
+  behaviour (a call that "worked" with a string now errors), so 3 before 2
+  would first PROVE every current frontend call passes clean types; (b)
+  SHARED placement now, or here first and moved on the Maschine editor's
+  first use; (c) does the QuickJS TU's ~27 s compile matter for the
+  "fast test target" goal (it's built once, cached by CMake).
+  Spike source (throwaway, not in any repo): the session scratchpad's
+  `spike/qjs_run.cpp`, `spike/script_run2.cpp`, `argprobe.cpp`.

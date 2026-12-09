@@ -918,6 +918,15 @@ all user banks", which the UUID alone cannot tell apart. Real distribution (both
 non-Off Multisample zone): mostly ROM, EXs1-18 and Old RAM; generated UUIDs only on the
 user-sampled Programs, and in the Narf file those are exactly `SGC SAMPLES.KSC`'s own UUID.
 
+**A user bank's UUID belongs to the bank, not to the unit** (checked 2026-12-09): the owner's
+`JB_20210616_samples` bank (KSC `9ff2d166-15a3-41d2-8e96-120b5196ff36`, June 2021) is referenced
+with that same UUID (bit 0 set, `...ff37`) by backups of three independent Kronos units,
+`K3/20241026/ALL.PCG`, `K2_20260401.PCG`, `K2_20261202.PCG`, `K1_20260418.PCG`. Sample RAM is
+reloaded from the KSC at every boot, so the UUID also survives reloads -- it is read from the
+KSC's `#uuid:` line, not generated on load. Still open: whether building a *new* bank from the
+same samples gets a new UUID (expected, not tested), and whether the Kronos accepts a KSC
+written by another tool with a UUID of its choosing.
+
 Two traps found in the real data:
 - **Stale OSC2 data.** Single-mode Programs keep OSC2 zone settings (303 / 458 non-Off OSC2 zones
   on Single Programs in the two files), so OSC2 only counts in Double mode.
@@ -1608,16 +1617,14 @@ Recorded here for later, even though nothing below is wired into
 16. **Sample-bank references (§5.8), open points (2026-09-28):** what a
     Wave Sequence zone's UUID field means (such zones are skipped); a
     generated bank UUID can be EXs127+ *or* a user bank, which the UUID
-    alone cannot tell apart (Korg's SysEx doc); whether a KSC's UUID stays
-    the same when the same library is reloaded; Drum Kit sample references
+    alone cannot tell apart (Korg's SysEx doc); (answered 2026-12-09: a
+    user bank's UUID stays the same across reloads and units, §5.8); Drum Kit sample references
     (`DKT1`, see #5) and EXi MOD-7's bit-packed `[PCM]` multisample fields
     are not decoded, so Drums-mode and MOD-7 Programs are never flagged.
     Added 2026-10-14 (§5.9): the 6 bytes before each KMP `RLP1` filename
     (key range?), the KMP `SKIPPEDSAMPL` zones, the KSF `SMD1` bytes between
     sample rate and PCM, the `0.2` / `1.0` fields in KSC lines, and why
-    PRELOAD.KSC lists only part of each EXs library. UUID stability on
-    reload stays open -- the project owner doesn't know either, so it needs
-    a deliberate hardware test (load the same KSC twice, save, compare).
+    PRELOAD.KSC lists only part of each EXs library.
 17. **Set List name / Comment length limits on real hardware -- UNCONFIRMED**
     (the project owner's recollection, 2026-08-07, moved here from STATE.md
     on 2026-09-30): a slot's name (SDB1, §3) is single-line and truncated at
