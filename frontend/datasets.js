@@ -28,9 +28,28 @@ function onDatasetsChanged(listener) {
   listener(datasetsCache);
 }
 
-// Repopulates a <select> from the current dataset list, preserving
-// `currentValue` (a datasetId, as a string -- <select> values are always
-// strings) if it's still present, otherwise falling back to the placeholder.
+// Add-on views (extension point, nothing in this repo registers one): an
+// optional add-on calls registerPaneView({ id, label, mount(container,
+// { paneId }), unmount?(container) }) and every pane's dataset selector then
+// offers `label` after the open files. Choosing it hands the pane's content
+// area to mount() instead of a dataset's tabs (pane.js's showView()).
+const paneViews = [];
+const paneViewListeners = [];
+
+function registerPaneView(view) {
+  if (paneViews.some((v) => v.id === view.id)) return;
+  paneViews.push(view);
+  for (const listener of paneViewListeners) listener(paneViews);
+}
+
+function onPaneViewsChanged(listener) {
+  paneViewListeners.push(listener);
+}
+
+// Repopulates a <select> from the current dataset list, plus the registered
+// add-on views (value "view:<id>"), preserving `currentValue` (a datasetId
+// as a string -- <select> values are always strings -- or "view:<id>") if
+// it's still present, otherwise falling back to the placeholder.
 // Called by pane.js's createPane() for its own dataset-select.
 function populateDatasetSelect(selectEl, datasets, currentValue) {
   selectEl.innerHTML = "";
@@ -38,6 +57,7 @@ function populateDatasetSelect(selectEl, datasets, currentValue) {
   placeholder.value = "";
   placeholder.textContent = datasets.length === 0 ? "No files open" : "(select a dataset)";
   selectEl.appendChild(placeholder);
+  const values = [];
   for (const d of datasets) {
     const opt = document.createElement("option");
     opt.value = String(d.datasetId);
@@ -46,7 +66,15 @@ function populateDatasetSelect(selectEl, datasets, currentValue) {
     // (or several open files) could otherwise look similar at a glance.
     opt.textContent = `#${d.datasetId} — ${d.displayName}`;
     selectEl.appendChild(opt);
+    values.push(opt.value);
   }
-  selectEl.value = datasets.some((d) => String(d.datasetId) === currentValue) ? currentValue : "";
-  selectEl.disabled = datasets.length === 0;
+  for (const view of paneViews) {
+    const opt = document.createElement("option");
+    opt.value = `view:${view.id}`;
+    opt.textContent = view.label;
+    selectEl.appendChild(opt);
+    values.push(opt.value);
+  }
+  selectEl.value = values.includes(currentValue) ? currentValue : "";
+  selectEl.disabled = values.length === 0;
 }

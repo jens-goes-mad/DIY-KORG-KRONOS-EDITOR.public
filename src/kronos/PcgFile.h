@@ -121,6 +121,11 @@ struct ProgramInfo {
     int karmaGe = -1;
 };
 
+// Whether a Program's name marks an empty slot: Korg's "Init Program" /
+// "Init EXi Program", or this app's own cleared-slot template names. The one
+// rule every "is this slot free" check uses (see the definition's comment).
+bool looksLikeEmptyProgramName(const std::string& name);
+
 // A Timbre's on/off + source-engine status, read from the byte immediately
 // after its [number][bank] pair (byte offset +2 within the Timbre block):
 // the top 3 bits ((byte >> 5) & 0x07) give this status, confirmed against

@@ -897,6 +897,7 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
     <div class="pane-category-content" data-category-panel="setlist"></div>
     <div class="pane-category-content" data-category-panel="library" hidden></div>
     <div class="pane-category-content" data-category-panel="internals" hidden></div>
+    <div class="pane-category-content pane-view-content" data-category-panel="view" hidden></div>
   `;
 
   const datasetSelect = root.querySelector(".dataset-select");
@@ -909,9 +910,12 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
   const setlistContainer = root.querySelector('[data-category-panel="setlist"]');
   const libraryContainer = root.querySelector('[data-category-panel="library"]');
   const internalsContainer = root.querySelector('[data-category-panel="internals"]');
+  const viewContainer = root.querySelector('[data-category-panel="view"]');
+  const tabsRow = root.querySelector(".tabs-row");
 
   let currentDatasetId = null;  // which loaded dataset this pane is showing, if any -- decoupled from paneId
   let knownDatasets = [];       // last list from onDatasetsChanged(), so the dataset-select's change handler can resolve a displayName without a bridge round-trip
+  let currentView = null;  // an add-on view (registerPaneView(), datasets.js) shown instead of a dataset
   let currentCategory = "setlist";  // "setlist" | "programs" | "combis" | "duplicates" | "internals"
 
   function getCurrentDatasetId() {
@@ -1243,6 +1247,7 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
   // visible, so switching back to a hidden category later still shows
   // fresh data instead of whatever was last loaded.
   async function loadDataset(datasetId, displayName) {
+    hideView();
     currentDatasetId = datasetId;
     datasetSelect.value = String(datasetId);
     saveFileButton.disabled = false;
@@ -1279,6 +1284,7 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
   // own placeholder option and when the dataset this pane was showing gets
   // closed from elsewhere (another pane).
   async function resetToEmpty() {
+    hideView();
     currentDatasetId = null;
     saveFileButton.disabled = true;
     unloadDatasetButton.disabled = true;
@@ -1357,8 +1363,44 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
     announceDataset(headerExtras.dataset.path);  // the file on disk may have just changed
   });
 
+  // An add-on view (registerPaneView(), datasets.js) takes the pane's
+  // content area: no dataset, no tabs; the view's own mount() fills it.
+  async function showView(id) {
+    const view = paneViews.find((v) => v.id === id);
+    if (!view) return;
+    if (currentDatasetId != null || currentView) await resetToEmpty();
+    currentView = view;
+    datasetSelect.value = `view:${id}`;
+    tabsRow.hidden = true;
+    setlistContainer.hidden = true;
+    libraryContainer.hidden = true;
+    internalsContainer.hidden = true;
+    viewContainer.hidden = false;
+    view.mount(viewContainer, { paneId });
+  }
+
+  function hideView() {
+    if (!currentView) return;
+    const view = currentView;
+    currentView = null;
+    if (view.unmount) view.unmount(viewContainer);
+    viewContainer.replaceChildren();
+    viewContainer.hidden = true;
+    tabsRow.hidden = false;
+    switchCategory(currentCategory);
+  }
+
+  function selectedValue() {
+    if (currentView) return `view:${currentView.id}`;
+    return currentDatasetId != null ? String(currentDatasetId) : "";
+  }
+
   datasetSelect.addEventListener("change", async () => {
     const value = datasetSelect.value;
+    if (value.startsWith("view:")) {
+      await showView(value.slice("view:".length));
+      return;
+    }
     if (!value) {
       await resetToEmpty();
       return;
@@ -1375,10 +1417,11 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
   // per action.
   onDatasetsChanged((datasets) => {
     knownDatasets = datasets;
-    populateDatasetSelect(datasetSelect, datasets, currentDatasetId != null ? String(currentDatasetId) : "");
+    populateDatasetSelect(datasetSelect, datasets, selectedValue());
     const stillOpen = currentDatasetId != null && datasets.some((d) => d.datasetId === currentDatasetId);
     if (currentDatasetId != null && !stillOpen) resetToEmpty();
   });
+  onPaneViewsChanged(() => populateDatasetSelect(datasetSelect, knownDatasets, selectedValue()));
 
   // Exposed so app.js's onDropEntry knows which pane(s) are currently
   // showing an affected dataset after a move/copy, and need refreshing --
@@ -1400,7 +1443,7 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
     getCurrentSetlistIndex: setlistPanel.getCurrentSetlistIndex,
     reloadSetlistAfterBulkWrite: setlistPanel.reloadAfterBulkWrite,
     loadDataset,
-    isEmpty: () => currentDatasetId == null,
+    isEmpty: () => currentDatasetId == null && currentView == null,
     // Exposed so the OPPOSITE pane's own jumpToOppositePane() (a shift+click
     // on any jump button) can make THIS pane jump to an instrument/Setlist
     // entry from the outside, through the exact same public entry points a

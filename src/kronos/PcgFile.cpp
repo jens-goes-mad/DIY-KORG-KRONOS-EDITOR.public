@@ -523,7 +523,6 @@ bool isConfirmedTimbreProgramBank(int programBank) { return confirmedTimbreCodeF
 // gave nothing worth resolving (2026-10-11, per direct request).
 namespace {
 bool looksLikeEmptyCombiName(const std::string& name);    // defined further down
-bool looksLikeEmptyProgramName(const std::string& name);  // defined further down
 }  // namespace
 
 template <class Info>
@@ -1188,6 +1187,8 @@ std::optional<int> findBlankCombiDonor(const std::vector<CombiInfo>& combis, int
     return vacated;
 }
 
+}  // namespace
+
 // Case-insensitive "does this Program's name look like an untouched/empty
 // slot" check -- CORRECTED 2026-08-15. Every "is this slot free" check
 // below used to test `name.empty()` (a literal blank string), which is
@@ -1207,13 +1208,16 @@ std::optional<int> findBlankCombiDonor(const std::vector<CombiInfo>& combis, int
 // THIS app cleared must keep reading as free. `name.empty()` is still
 // accepted directly (never actually produced by real hardware per the
 // above, but harmless to keep recognizing, and it's what this project's
-// OWN synthetic test fixtures still use for a "free" slot).
+// OWN synthetic test fixtures still use for a "free" slot). Public
+// (PcgFile.h): the private library's import skips empty slots by this rule.
 bool looksLikeEmptyProgramName(const std::string& name) {
     if (name.empty()) return true;
     std::string lower = name;
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
     return lower == "init exi program" || lower.find("init program") != std::string::npos;
 }
+
+namespace {
 
 // A Set List slot, unlike a Program or Combi, genuinely has NO factory
 // placeholder name to match against -- a real, never-touched slot's SDB1

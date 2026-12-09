@@ -3921,6 +3921,14 @@ void testFindProgramDifferencesAcrossFiles() {
         CHECK(h(a, false) != h(body, false));
         CHECK(h(a, true) != h(body, true));
         CHECK(kronos::hashProgramRecord(a.data(), a.size()) != kronos::hashProgramRecord(hdr.data(), hdr.size()));
+
+        // The byte check behind a hash match leaves out exactly the same bytes.
+        auto m = [&a](const std::vector<uint8_t>& r, bool ignoreName) {
+            return kronos::programRecordsMatchForComparison(a.data(), r.data(), r.size(), ignoreName);
+        };
+        CHECK(m(hdr, false) && m(dt, false));
+        CHECK(!m(nm, false) && m(nm, true));
+        CHECK(!m(body, false) && !m(body, true));
     }
     // A short (32-byte) record must not read past its end.
     {

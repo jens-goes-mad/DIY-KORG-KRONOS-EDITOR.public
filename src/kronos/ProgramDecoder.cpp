@@ -67,18 +67,31 @@ uint64_t hashProgramRecord(const uint8_t* record, size_t recordSize) {
 //    2688/2689, + this format's +4 shift), which differs whenever two
 //    instruments lay their Programs out differently.
 // `ignoreName` additionally skips the 24-byte name field (bytes 4..27).
-uint64_t hashProgramRecordForComparison(const uint8_t* record, size_t recordSize, bool ignoreName) {
+namespace {
+bool isComparedProgramByte(size_t i, bool ignoreName) {
     constexpr size_t kHeaderBytes = 4;
     constexpr size_t kDrumTrackRefOffset = 2692;  // 2 bytes: Program Number, Program Bank
+    if (i < kHeaderBytes) return false;
+    if (i == kDrumTrackRefOffset || i == kDrumTrackRefOffset + 1) return false;
+    if (ignoreName && i >= kNameOffset && i < kNameOffset + kNameLength) return false;
+    return true;
+}
+}  // namespace
+
+uint64_t hashProgramRecordForComparison(const uint8_t* record, size_t recordSize, bool ignoreName) {
     uint64_t hash = 0xcbf29ce484222325ULL;
     for (size_t i = 0; i < recordSize; ++i) {
-        if (i < kHeaderBytes) continue;
-        if (i == kDrumTrackRefOffset || i == kDrumTrackRefOffset + 1) continue;
-        if (ignoreName && i >= kNameOffset && i < kNameOffset + kNameLength) continue;
+        if (!isComparedProgramByte(i, ignoreName)) continue;
         hash ^= record[i];
         hash *= 0x100000001b3ULL;
     }
     return hash;
+}
+
+bool programRecordsMatchForComparison(const uint8_t* a, const uint8_t* b, size_t recordSize, bool ignoreName) {
+    for (size_t i = 0; i < recordSize; ++i)
+        if (isComparedProgramByte(i, ignoreName) && a[i] != b[i]) return false;
+    return true;
 }
 
 MultisampleBankKind classifyMultisampleBankUuid(const uint8_t* uuid16) {

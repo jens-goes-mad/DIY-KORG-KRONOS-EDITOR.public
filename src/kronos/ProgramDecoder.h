@@ -80,6 +80,12 @@ uint64_t hashProgramRecord(const uint8_t* record, size_t recordSize);
 // using ProgramInfo::contentHash (byte-exact).
 uint64_t hashProgramRecordForComparison(const uint8_t* record, size_t recordSize, bool ignoreName);
 
+// The byte-exact check behind a hashProgramRecordForComparison() match: true
+// when two same-sized records agree on every byte that hash looks at (the
+// same bytes left out). Confirms a 64-bit hash match before treating two
+// records as one (the private library's import).
+bool programRecordsMatchForComparison(const uint8_t* a, const uint8_t* b, size_t recordSize, bool ignoreName);
+
 // What a 16-byte multisample bank UUID refers to, per Korg's own
 // KRONOS_MIDI_SysEx.txt ("Stereo flag in UUID", "Reserved invalid IDs",
 // "Legacy IDs"): byte 15 bit 0 is only a mono/stereo flag; the all-zero UUID

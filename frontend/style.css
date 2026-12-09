@@ -294,6 +294,12 @@ body {
   margin-top: 4px;
 }
 
+/* The tabs row is hidden while a pane shows an add-on view (pane.js's
+   showView()); display:flex above would otherwise win over [hidden]. */
+.pane-header-row[hidden] {
+  display: none;
+}
+
 /* Holds the dataset selector and the "Save As..." button side by side --
    same flex-to-fill/stay-natural-width pattern as .setlist-info-row and
    .filter-row further down. */
@@ -1813,8 +1819,8 @@ td.has-comment {
 /* --- Cross Dataset analysis sidebar (cross-dataset-duplicates-panel.js) ---------
    Its tables are Tabulator (vendor/TABULATOR_VERSION.txt, default theme in
    vendor/tabulator/tabulator.min.css) restyled here for the app's dark theme. Scoped to
-   this sidebar's own `.cross-dataset-tabulator` hosts -- nothing else in the app uses
-   Tabulator. */
+   `.cross-dataset-tabulator` hosts: this sidebar's own, and an add-on's (e.g. a pane
+   view) that wants the same look. */
 
 /* One dataset checkbox row (the Compare COMBI "hide Init Combi" toggle). */
 .cross-dataset-dup-checkbox-row {
