@@ -1627,6 +1627,36 @@ choc::value::Value EditorBridge::applyCombiCopyRaw(int dstDatasetId, const krono
     return value;
 }
 
+choc::value::Value EditorBridge::analyzeSetlistEntryCopyRaw(int dstDatasetId,
+                                                            const kronos::PcgFile::SetlistEntrySource& src,
+                                                            int setlistIndex, int slot) {
+    auto* dstFile = fileOf(dstDatasetId);
+    if (dstFile == nullptr) return makeError("Dataset " + std::to_string(dstDatasetId) + " has no file loaded");
+    const auto analysis = dstFile->analyzeSetlistEntryCopy(src, setlistIndex, slot);
+    auto value = combiCopyAnalysisValue(analysis.programs);
+    if (!analysis.programs.ok) return value;
+    value.setMember("isCombi", analysis.isCombi);
+    value.setMember("combiFound", analysis.combiFound);
+    value.setMember("combiBank", analysis.combiBank);
+    value.setMember("combiNumber", analysis.combiNumber);
+    return value;
+}
+
+choc::value::Value EditorBridge::applySetlistEntryCopyRaw(int dstDatasetId, const kronos::PcgFile::SetlistEntrySource& src,
+                                                          int setlistIndex, int slot,
+                                                          const choc::value::ValueView& placements) {
+    auto* dstFile = fileOf(dstDatasetId);
+    if (dstFile == nullptr) return makeError("Dataset " + std::to_string(dstDatasetId) + " has no file loaded");
+    const auto result = dstFile->applySetlistEntryCopy(src, setlistIndex, slot, placementsFromArray(placements));
+    if (!result.ok) return makeError(result.error);
+    auto value = makeOk();
+    value.setMember("isCombi", result.isCombi);
+    value.setMember("combiAdded", result.combiAdded);
+    value.setMember("bank", result.bank);
+    value.setMember("number", result.number);
+    return value;
+}
+
 choc::value::Value EditorBridge::combiCopyAnalysisValue(const kronos::PcgFile::CombiCrossDatasetAnalysis& analysis) {
     if (!analysis.ok) return makeError(analysis.error);
 

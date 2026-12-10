@@ -1231,8 +1231,6 @@ bool looksLikeEmptyProgramName(const std::string& name) {
     return lower == "init exi program" || lower.find("init program") != std::string::npos;
 }
 
-namespace {
-
 // A Set List slot, unlike a Program or Combi, genuinely has NO factory
 // placeholder name to match against -- a real, never-touched slot's SDB1
 // name record is a blank string, CONFIRMED end to end against a real
@@ -1242,12 +1240,15 @@ namespace {
 // frontend-only today -- pane-setlist-editor.js's resetEntry() -- so
 // nothing here writes that marker yet, only reads it back for this sort).
 // Mirrors pane.js's own JS-side looksLikeEmptySetlistName().
+// Public (PcgFile.h).
 bool looksLikeEmptySetlistName(const std::string& name) {
     if (name.empty()) return true;
     std::string lower = name;
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
     return lower.find("init setlist") != std::string::npos;
 }
+
+namespace {
 
 // Shared grouping logic for findProgramNameCollisions()/
 // findCombiNameCollisions() below -- both need the exact same "group by
@@ -2122,6 +2123,195 @@ PcgFile::CombiRearrangeResult PcgFile::applyCombiCrossDatasetCopy(const CombiCop
         return result;
     }
 
+    result.ok = true;
+    return result;
+}
+
+std::optional<std::pair<int, int>> PcgFile::findEquivalentCombi(const CombiCopySource& src) const {
+    for (const auto& combi : combis_) {
+        if (looksLikeEmptyCombiName(combi.name)) continue;
+        const auto record = combiRecordBytes(combi.bank, combi.number);
+        if (!record || record->size() != src.combiRecord.size()) continue;
+        auto skip = [&](size_t i) {
+            for (const auto& tp : src.programs) {
+                const size_t off = timbreByteOffset(tp.timbreIndex);
+                if (i == off || i == off + 1) return true;
+            }
+            return false;
+        };
+        bool same = true;
+        for (size_t i = 0; same && i < record->size(); ++i)
+            if ((*record)[i] != src.combiRecord[i] && !skip(i)) same = false;
+        for (size_t k = 0; same && k < src.programs.size(); ++k) {
+            const auto& tp = src.programs[k];
+            const auto& ref = combi.timbres[static_cast<size_t>(tp.timbreIndex)];
+            const int programBank = ref.isDefault ? -1 : programBankForConfirmedTimbreCode(ref.rawBankCode);
+            const ProgramInfo* p = programBank < 0 ? nullptr : findProgram(programBank, ref.number);
+            same = p && p->contentHash == hashProgramRecord(tp.record.data(), tp.record.size());
+        }
+        if (same) return std::make_pair(combi.bank, combi.number);
+    }
+    return std::nullopt;
+}
+
+namespace {
+
+// The first empty Combi slot (looksLikeEmptyCombiName()), by bank then number.
+std::optional<std::pair<int, int>> firstEmptyCombiSlot(const std::vector<CombiInfo>& combis) {
+    std::optional<std::pair<int, int>> best;
+    for (const auto& c : combis) {
+        if (!looksLikeEmptyCombiName(c.name)) continue;
+        if (!best || std::make_pair(c.bank, c.number) < *best) best = std::make_pair(c.bank, c.number);
+    }
+    return best;
+}
+
+}  // namespace
+
+PcgFile::SetlistEntryAnalysis PcgFile::analyzeSetlistEntryCopy(const SetlistEntrySource& src, int setlistIndex,
+                                                                int slot) const {
+    SetlistEntryAnalysis result;
+    result.isCombi = src.isCombi;
+    auto& programs = result.programs;
+    if (setlistIndex < 0 || setlistIndex >= static_cast<int>(setlists_.size()) || slot < 0 ||
+        slot >= static_cast<int>(setlists_[static_cast<size_t>(setlistIndex)].songs.size())) {
+        programs.error = "No such Set List slot";
+        return result;
+    }
+    if (!looksLikeEmptySetlistName(setlists_[static_cast<size_t>(setlistIndex)].songs[static_cast<size_t>(slot)].name)) {
+        programs.error = "That Set List slot is in use -- reset it first, or drop onto an empty slot.";
+        return result;
+    }
+    if (src.slotRecord.size() != kSbkRecordSize) {
+        programs.error = "Not a Set List slot record";
+        return result;
+    }
+
+    if (src.isCombi) {
+        if (const auto found = findEquivalentCombi(src.combi)) {
+            result.combiFound = true;
+            result.combiBank = found->first;
+            result.combiNumber = found->second;
+            programs.ok = true;
+            return result;
+        }
+        const auto free = firstEmptyCombiSlot(combis_);
+        if (!free) {
+            programs.error = "No empty Combi slot in this file for \"" + src.combiName + "\".";
+            return result;
+        }
+        result.combiBank = free->first;
+        result.combiNumber = free->second;
+        programs = analyzeCombiCrossDatasetCopy(src.combi, free->first, free->second);
+        return result;
+    }
+
+    // A Program entry: its one Program, in the shape of a Combi copy's list.
+    CombiCopySource single;
+    single.programs.push_back(src.program);
+    TimbreProgramDependency dep;
+    dep.timbreIndex = -1;
+    dep.srcBank = src.program.srcBank;
+    dep.srcNumber = src.program.srcNumber;
+    dep.name = src.program.name;
+    dep.bankType = src.program.bankType;
+    const uint64_t hash = hashProgramRecord(src.program.record.data(), src.program.record.size());
+    for (const auto& p : programs_) {
+        if (p.contentHash == hash) {
+            dep.found = true;
+            dep.foundBank = p.bank;
+            dep.foundNumber = p.number;
+            break;
+        }
+    }
+    programs.dependencies.push_back(dep);
+    if (!dep.found) {
+        UnresolvedProgram unresolved;
+        unresolved.srcBank = dep.srcBank;
+        unresolved.srcNumber = dep.srcNumber;
+        unresolved.name = dep.name;
+        unresolved.bankType = dep.bankType;
+        for (size_t bankIdx = 0; bankIdx < programBankLocations_.size(); ++bankIdx) {
+            const auto& loc = programBankLocations_[bankIdx];
+            if (!loc.present || loc.bankType != dep.bankType) continue;
+            const bool hasFreeSlot = std::any_of(programs_.begin(), programs_.end(), [&](const ProgramInfo& p) {
+                return p.bank == static_cast<int>(bankIdx) && looksLikeEmptyProgramName(p.name);
+            });
+            if (hasFreeSlot) unresolved.candidateBanks.push_back(static_cast<int>(bankIdx));
+        }
+        programs.unresolved.push_back(std::move(unresolved));
+    }
+    programs.ok = true;
+    return result;
+}
+
+PcgFile::SetlistEntryCopyResult PcgFile::applySetlistEntryCopy(const SetlistEntrySource& src, int setlistIndex,
+                                                                int slot,
+                                                                const std::vector<ProgramPlacement>& placements) {
+    SetlistEntryCopyResult result;
+    result.isCombi = src.isCombi;
+    const auto analysis = analyzeSetlistEntryCopy(src, setlistIndex, slot);
+    if (!analysis.programs.ok) {
+        result.error = analysis.programs.error;
+        return result;
+    }
+
+    if (src.isCombi) {
+        result.bank = analysis.combiBank;
+        result.number = analysis.combiNumber;
+        if (!analysis.combiFound) {
+            const auto copied = applyCombiCrossDatasetCopy(src.combi, analysis.combiBank, analysis.combiNumber, placements);
+            if (!copied.ok) {
+                result.error = copied.error;
+                return result;
+            }
+            result.combiAdded = true;
+        }
+    } else {
+        const auto& dep = analysis.programs.dependencies.front();
+        if (dep.found) {
+            result.bank = dep.foundBank;
+            result.number = dep.foundNumber;
+        } else {
+            auto placement = std::find_if(placements.begin(), placements.end(), [&](const ProgramPlacement& pl) {
+                return pl.srcBank == dep.srcBank && pl.srcNumber == dep.srcNumber;
+            });
+            if (placement == placements.end()) {
+                result.error = "No destination chosen for \"" + dep.name + "\"";
+                return result;
+            }
+            int number = placement->dstNumber;
+            if (number < 0) {
+                for (const auto& p : programs_)
+                    if (p.bank == placement->dstBank && looksLikeEmptyProgramName(p.name) && (number < 0 || p.number < number))
+                        number = p.number;
+            }
+            if (number < 0 || placeProgramRecord(src.program.record, src.program.bankType, placement->dstBank, number)) {
+                result.error = "The chosen destination slot for \"" + dep.name + "\" is no longer free -- pick another.";
+                return result;
+            }
+            result.bank = placement->dstBank;
+            result.number = number;
+        }
+    }
+
+    // The slot itself: the source's bytes, pointing at the destination's copy.
+    // A Program slot stores the raw bank code, a Combi slot the bank index
+    // (readSlotParams()).
+    auto bytes = src.slotRecord;
+    const int code = src.isCombi ? result.bank : confirmedTimbreCodeForProgramBank(result.bank);
+    if (code < 0) {
+        result.error = "That Program bank can't be referenced from a Set List slot";
+        return result;
+    }
+    bytes[kSbkBankOffset] = static_cast<uint8_t>((bytes[kSbkBankOffset] & ~kSbkBankMask) | (code & kSbkBankMask));
+    bytes[kSbkNumberOffset] = static_cast<uint8_t>(result.number);
+    std::vector<uint8_t> name(kRecordSize, 0);
+    std::copy_n(bytes.begin(), kNameLength, name.begin());
+    if (!putSongRecordBytes(setlistIndex, slot, bytes) || !putNameRecordBytes(setlistIndex, slot, name)) {
+        result.error = "Couldn't write the Set List slot";
+        return result;
+    }
     result.ok = true;
     return result;
 }

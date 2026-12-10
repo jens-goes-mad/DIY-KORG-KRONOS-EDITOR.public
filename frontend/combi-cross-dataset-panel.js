@@ -155,8 +155,12 @@ function unresolvedInTimbreOrder(analysis) {
 }
 
 // "T01" / "T02, T05" -- the Timbres (0-based indexes) playing one Program.
+// "T01, T08" -- or "" for a Program that no Timbre plays (a Set List
+// entry's own Program, timbreIndex -1).
 function timbreLabel(timbres) {
-  return timbres.length > 0 ? timbres.map((t) => `T${String(t + 1).padStart(2, "0")}`).join(", ") : "T--";
+  const real = timbres.filter((t) => t >= 0);
+  if (real.length === 0) return timbres.length > 0 ? "" : "T--";
+  return real.map((t) => `T${String(t + 1).padStart(2, "0")}`).join(", ");
 }
 
 // One button per destination bank any missing Program can go to (its
@@ -185,7 +189,7 @@ function blockBankButtons(programs, dstPrograms, selections) {
     }
     const name = PROGRAM_BANK_NAMES[bank] || String(bank);
     const label = `${name} (${programBankTypeName(fitting[0].bankType)})`;
-    const what = `${timbreLabel(fitting.flatMap((p) => p.timbres).sort((a, b) => a - b))}`;
+    const what = timbreLabel(fitting.flatMap((p) => p.timbres).sort((a, b) => a - b)) || "the Program";
     return {
       label,
       block,
@@ -272,7 +276,7 @@ function renderSession(mounted, open, session) {
     return lit.html`
       <div class="cross-dataset-unresolved-row">
         <div class="cross-dataset-unresolved-label">
-          ${timbreLabel(program.timbres)}: ${program.name || "(unnamed)"} ${
+          ${timbreLabel(program.timbres) ? `${timbreLabel(program.timbres)}: ` : ""}${program.name || "(unnamed)"} ${
       // A source outside any dataset (an add-on's store) has no bank: srcBank < 0.
       program.srcBank < 0
         ? ""

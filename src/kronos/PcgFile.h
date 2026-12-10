@@ -129,6 +129,9 @@ bool looksLikeEmptyProgramName(const std::string& name);
 // The same for Combis: Korg's "Init Combi" and this app's "- Init Combi -".
 bool looksLikeEmptyCombiName(const std::string& name);
 
+// The same for Set List slots: a blank name, or this app's "- Init Setlist -".
+bool looksLikeEmptySetlistName(const std::string& name);
+
 // A Timbre's on/off + source-engine status, read from the byte immediately
 // after its [number][bank] pair (byte offset +2 within the Timbre block):
 // the top 3 bits ((byte >> 5) & 0x07) give this status, confirmed against
@@ -1208,6 +1211,59 @@ public:
     // placeProgramRecord().
     CombiRearrangeResult applyCombiCrossDatasetCopy(const CombiCopySource& src, int dstBank, int dstNumber,
                                                      const std::vector<ProgramPlacement>& placements);
+
+    // A Combi in THIS file equivalent to `src`: the same record apart from
+    // the bank/number bytes of the Timbres in src.programs, and each of those
+    // Timbres playing a Program byte-identical (contentHash) to the one src
+    // brings. nullopt if there's none. (A Combi copied in earlier by the
+    // cross-dataset copy is found again this way.)
+    std::optional<std::pair<int, int>> findEquivalentCombi(const CombiCopySource& src) const;
+
+    // A Set List entry to copy into this file from outside it (an optional
+    // add-on's store): its whole 542-byte SBK1 slot (name in bytes 0-23,
+    // params, Comment) and what it plays -- a Program (timbreIndex unused,
+    // -1) or a Combi with its Programs. A Song slot isn't supported.
+    struct SetlistEntrySource {
+        std::vector<uint8_t> slotRecord;
+        bool isCombi = false;
+        CombiCopySource::TimbreProgram program;  // when !isCombi
+        CombiCopySource combi;                    // when isCombi
+        std::string combiName;
+    };
+
+    // What copying a SetlistEntrySource into (setlistIndex, slot) needs. The
+    // Program list (dependencies/unresolved/unmappableTimbres) has the shape
+    // of a Combi copy's, so the same placement UI serves both: for a Program
+    // entry its one Program, for a Combi entry that isn't here yet the
+    // Combi's Programs. `combiFound` = an equivalent Combi exists here
+    // (findEquivalentCombi()) and is reused; otherwise the Combi goes to
+    // (combiBank, combiNumber), the first empty Combi slot.
+    struct SetlistEntryAnalysis {
+        CombiCrossDatasetAnalysis programs;
+        bool isCombi = false;
+        bool combiFound = false;
+        int combiBank = -1;
+        int combiNumber = -1;
+    };
+    SetlistEntryAnalysis analyzeSetlistEntryCopy(const SetlistEntrySource& src, int setlistIndex, int slot) const;
+
+    struct SetlistEntryCopyResult {
+        bool ok = false;
+        std::string error;
+        bool isCombi = false;
+        bool combiAdded = false;   // the Combi was copied in (not found)
+        int bank = -1;             // what the slot now plays
+        int number = -1;
+    };
+    // Writes the entry into (setlistIndex, slot) -- which must be empty
+    // (looksLikeEmptySetlistName()) -- after bringing what it plays: a
+    // Program found here (contentHash) or placed per `placements`; a Combi
+    // found here or copied into the first empty Combi slot with
+    // applyCombiCrossDatasetCopy(). The slot's bank/number are rewritten to
+    // the destination's; name, params and Comment are kept. All-or-nothing
+    // for the Program/Combi checks; nothing is written on an error.
+    SetlistEntryCopyResult applySetlistEntryCopy(const SetlistEntrySource& src, int setlistIndex, int slot,
+                                                 const std::vector<ProgramPlacement>& placements);
 
     // Raw 542-byte SBK1 record for one Set List slot, straight from the
     // retained file bytes -- the same two-tier data-flow idea as

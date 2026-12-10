@@ -956,6 +956,11 @@ function createSetlistPanel(
         zones: true,
         getPayload: () => ({ kind: "setlist", datasetId: getDatasetId(), setlistIndex: currentSetlistIndex, index: entry.index }),
         classify: ({ dragged, zone }) => {
+          // An entry from an add-on: copy onto an empty slot only.
+          if (dragged.external) {
+            if (dragged.kind !== "setlist" || !looksLikeEmptySetlistName(entry.label)) return null;
+            return { effect: "copy", zone: "on" };
+          }
           if (dragged.kind !== "setlist" || dragged.datasetId !== getDatasetId()) return null;
           if (zone === "on" && !looksLikeEmptySetlistName(entry.label)) return null;
           const reorder = zone !== "on" && dragged.setlistIndex === currentSetlistIndex;
@@ -968,6 +973,7 @@ function createSetlistPanel(
             index: entry.index,
             label: entry.label,
             zone,
+            paneEl: tr.closest(".pane"),
           }),
       });
 

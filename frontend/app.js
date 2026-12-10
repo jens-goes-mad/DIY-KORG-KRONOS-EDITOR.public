@@ -96,6 +96,31 @@ const panes = {};
 // something at its far end to make room, a real data-loss question
 // deliberately not tackled yet.
 async function onDropEntry(source, target) {
+  // A Set List entry from an add-on (drag-and-drop.js's makeExternalDragSource()),
+  // onto an empty slot only: its registered handler brings what the entry
+  // plays and writes the slot (typically via startCombiCrossDatasetCopy()
+  // with its own analyze/apply); every pane on that dataset refreshes after.
+  if (source.external) {
+    if (target.zone !== "on" || !looksLikeEmptySetlistName(target.label)) return;
+    const handler = externalDropHandlers.get(source.external);
+    if (!handler) {
+      showToast(`Nothing handles a drop from "${source.external}".`, { isError: true });
+      return;
+    }
+    await handler(source, {
+      ...target,
+      targetLabel: `slot ${kronosNumber(target.index)}`,
+      dstPaneEl: target.paneEl,
+      onApplied: async () => {
+        for (const pane of Object.values(panes)) {
+          if (pane.getCurrentDatasetId() !== target.datasetId) continue;
+          await pane.refreshEntries();
+          await pane.refreshLibrary();
+        }
+      },
+    });
+    return;
+  }
   if (source.datasetId !== target.datasetId) {
     showToast(
       "Can't copy Set List slots between different datasets yet -- they reference physical Program/Combi " +

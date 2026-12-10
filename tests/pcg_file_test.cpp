@@ -3780,6 +3780,78 @@ void testProgramCopyRecognizesRealFactoryEmptyNames() {
         if (placed) CHECK_EQ(placed->name, std::string("Needs Placement"), "auto-pick landed in the real-factory-named slot");
     }
 }
+// PcgFile::analyzeSetlistEntryCopy()/applySetlistEntryCopy() (STATE #134):
+// a Set List entry from outside the file, with what it plays.
+void testSetlistEntryCopy() {
+    using Src = kronos::PcgFile::SetlistEntrySource;
+    kronos::PcgFile pcg;
+    std::string error;
+    CHECK(pcg.loadFromMemory(buildSyntheticPcgFile(), error));
+
+    // A slot record with a name (an SBK1 slot carries it in bytes 0-23).
+    auto slotWithName = [&](const std::string& name, bool isProgram) {
+        auto bytes = *pcg.songRecordBytes(0, 0);
+        std::fill(bytes.begin(), bytes.begin() + 24, 0);
+        std::copy(name.begin(), name.end(), bytes.begin());
+        bytes[24] = static_cast<uint8_t>((bytes[24] & ~0x03) | (isProgram ? 1 : 0));
+        return bytes;
+    };
+    const size_t recordSize = pcg.programRecordBytes(0, 0)->size();
+    std::vector<uint8_t> outside(recordSize, 0);
+    const std::string outsideName = "Outside";
+    std::copy(outsideName.begin(), outsideName.end(), outside.begin());
+    outside.back() = 0x42;
+
+    Src src;
+    src.slotRecord = slotWithName("Entry One", true);
+    src.program = {-1, -1, 77, outsideName, kronos::ProgramBankType::Hd1, outside};
+
+    auto inUse = pcg.analyzeSetlistEntryCopy(src, 0, 0);
+    CHECK(!inUse.programs.ok);
+    auto analysis = pcg.analyzeSetlistEntryCopy(src, 0, 5);
+    CHECK(analysis.programs.ok);
+    CHECK_EQ(analysis.programs.unresolved.size(), size_t{1}, "a Program not in the file needs a slot");
+    CHECK(analysis.programs.unresolved[0].candidateBanks == std::vector<int>{0});
+
+    const auto editsBefore = pcg.editCount();
+    CHECK(!pcg.applySetlistEntryCopy(src, 0, 5, {}).ok);
+    CHECK_EQ(pcg.editCount(), editsBefore, "no placement: nothing written");
+
+    auto placed = pcg.applySetlistEntryCopy(src, 0, 5, {{-1, 77, 0, -1}});
+    CHECK(placed.ok);
+    CHECK_EQ(placed.bank, 0, "placed in bank 0");
+    CHECK_EQ(placed.number, 3, "first empty slot");
+    CHECK(pcg.programRecordBytes(0, 3) == outside);
+    const auto& song = pcg.setlists()[0].songs[5];
+    CHECK_EQ(song.name, std::string("Entry One"), "slot name (SDB1)");
+    CHECK(song.params.isProgram && song.params.bank == 0 && song.params.number == 3);
+    CHECK_EQ(song.instrumentName, outsideName, "the slot plays the placed Program");
+    CHECK_EQ(std::string(reinterpret_cast<const char*>(pcg.songRecordBytes(0, 5)->data())), std::string("Entry One"),
+             "the SBK1 slot carries the name too");
+
+    // A Program the file already has is reused.
+    Src known = src;
+    known.slotRecord = slotWithName("Entry Two", true);
+    known.program.record = *pcg.programRecordBytes(0, 2);
+    known.program.srcNumber = 78;
+    auto reused = pcg.applySetlistEntryCopy(known, 0, 6, {});
+    CHECK(reused.ok && reused.bank == 0 && reused.number == 2);
+
+    // A Combi entry whose Combi is already here: found, nothing copied.
+    const auto& combi = pcg.combis()[0];
+    Src combiEntry;
+    combiEntry.isCombi = true;
+    combiEntry.slotRecord = slotWithName("Entry Three", false);
+    combiEntry.combi = *pcg.combiCopySource(combi.bank, combi.number, error);
+    combiEntry.combiName = combi.name;
+    auto combiAnalysis = pcg.analyzeSetlistEntryCopy(combiEntry, 0, 7);
+    CHECK(combiAnalysis.programs.ok && combiAnalysis.combiFound);
+    auto combiPlaced = pcg.applySetlistEntryCopy(combiEntry, 0, 7, {});
+    CHECK(combiPlaced.ok && !combiPlaced.combiAdded && combiPlaced.bank == combi.bank && combiPlaced.number == combi.number);
+    CHECK(!pcg.setlists()[0].songs[7].params.isProgram);
+    CHECK_EQ(pcg.setlists()[0].songs[7].params.number, combi.number, "the slot plays that Combi");
+}
+
 
 // PcgFile::findDuplicateProgramsAcrossFiles() -- the cross-dataset sibling
 // of findDuplicatePrograms(), STATE.md entry 89. Deliberately reuses
@@ -4552,6 +4624,7 @@ int main() {
     testResolveDuplicatesConsolidateDifferentContent();
     testFindNameCollisions();
     testFindDuplicateProgramsAcrossFiles();
+    testSetlistEntryCopy();
     testFindDivergentAcrossFiles();
     testFindProgramDifferencesAcrossFiles();
     testDescribeCombiDivergence();

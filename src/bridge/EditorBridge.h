@@ -580,6 +580,16 @@ public:
     choc::value::Value applyCombiCopyRaw(int dstDatasetId, const kronos::PcgFile::CombiCopySource& src, int dstBank,
                                          int dstNumber, const choc::value::ValueView& placements);
 
+    // NOT bound to JS: PcgFile::analyzeSetlistEntryCopy()/applySetlistEntryCopy()
+    // for a Set List entry from outside any open dataset. The analysis has
+    // analyzeCombiCrossDatasetCopy()'s JS shape plus {isCombi, combiFound,
+    // combiBank, combiNumber}; apply returns {ok, isCombi, combiAdded, bank,
+    // number} -- what the slot now plays.
+    choc::value::Value analyzeSetlistEntryCopyRaw(int dstDatasetId, const kronos::PcgFile::SetlistEntrySource& src,
+                                                  int setlistIndex, int slot);
+    choc::value::Value applySetlistEntryCopyRaw(int dstDatasetId, const kronos::PcgFile::SetlistEntrySource& src,
+                                                int setlistIndex, int slot, const choc::value::ValueView& placements);
+
     // Same "direct C++ caller" reasoning as the Raw pair above -- main.cpp's
     // own quit-confirmation guard (2026-08-26, see STATE.md) needs to ask
     // "is there ANYTHING unsaved, across every open dataset, in any pane of
