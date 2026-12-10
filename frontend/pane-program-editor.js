@@ -14,6 +14,46 @@
 // started -- pane-combi-editor.js (renamed from library.js the same day,
 // once nothing Program-related was left in it) completes the split.
 
+// One usage list in an expanded row (a Program's "Set List usage" / "Combi
+// usage"): a heading, then one jump button per item -- or `emptyText`.
+// items: [{ label, title, inactive, onJump(ev) }] (stopPropagation is done
+// here, so the jump doesn't also toggle the row). Shared by this file's
+// Programs table and any other Program list (an add-on's, e.g. the private
+// library's view), so both look and behave the same.
+function buildUsageList(heading, emptyText, items) {
+  const wrap = document.createElement("div");
+  const head = document.createElement("div");
+  head.className = "usage-heading";
+  head.textContent = heading;
+  wrap.appendChild(head);
+  if (items.length === 0) {
+    const none = document.createElement("div");
+    none.className = "usage-empty";
+    none.textContent = emptyText;
+    wrap.appendChild(none);
+    return wrap;
+  }
+  const list = document.createElement("ul");
+  list.className = "usage-list";
+  for (const item of items) {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "button is-small bank-jump-button usage-jump-button";
+    if (item.inactive) btn.classList.add("timbre-inactive-ref");
+    btn.textContent = item.label;
+    btn.title = item.title || "";
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      item.onJump(ev);
+    });
+    li.appendChild(btn);
+    list.appendChild(li);
+  }
+  wrap.appendChild(list);
+  return wrap;
+}
+
 // Programs table: filter/search + per-bank filter buttons (elements.
 // bankFilterRow/selectControlRow -- the shared coordinator in pane.js owns
 // their surrounding DOM/show-hide, this just renders INTO them), one row per
@@ -231,44 +271,27 @@ function createProgramsPanel(
         return;
       }
 
-      const heading = document.createElement("div");
-      heading.className = "usage-heading";
-      heading.textContent = `Set List usage (${usage.setlistUsages.length}):`;
-      box.appendChild(heading);
-
-      if (usage.setlistUsages.length === 0) {
-        const none = document.createElement("div");
-        none.className = "usage-empty";
-        none.textContent = "No Set List slot directly references this Program.";
-        box.appendChild(none);
-      } else {
-        const list = document.createElement("ul");
-        list.className = "usage-list";
-        for (const u of usage.setlistUsages) {
-          const li = document.createElement("li");
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "button is-small bank-jump-button usage-jump-button";
-          btn.textContent = `${u.setlistName} -- slot ${kronosNumber(u.songIndex)}`;
-          btn.title =
-            "Show this in the Setlist view (Shift+click: show in the opposite pane instead, switching its " +
-            "dataset to match this one; Shift+Cmd+click: same, but keep whatever dataset the opposite pane " +
-            "already has open)";
-          btn.addEventListener("click", (ev) => {
-            ev.stopPropagation();  // don't also toggle this usage row closed
-            onJumpToSetlist({
-              setlistIndex: u.setlistIndex,
-              songIndex: u.songIndex,
-              from: { kind: "instrument", isProgram: true, bank: program.bank, number: program.number },
-              toOpposite: ev.shiftKey,
-              keepOppositeDataset: ev.metaKey,
-            });
-          });
-          li.appendChild(btn);
-          list.appendChild(li);
-        }
-        box.appendChild(list);
-      }
+      box.appendChild(
+        buildUsageList(
+          `Set List usage (${usage.setlistUsages.length}):`,
+          "No Set List slot directly references this Program.",
+          usage.setlistUsages.map((u) => ({
+            label: `${u.setlistName} -- slot ${kronosNumber(u.songIndex)}`,
+            title:
+              "Show this in the Setlist view (Shift+click: show in the opposite pane instead, switching its " +
+              "dataset to match this one; Shift+Cmd+click: same, but keep whatever dataset the opposite pane " +
+              "already has open)",
+            onJump: (ev) =>
+              onJumpToSetlist({
+                setlistIndex: u.setlistIndex,
+                songIndex: u.songIndex,
+                from: { kind: "instrument", isProgram: true, bank: program.bank, number: program.number },
+                toOpposite: ev.shiftKey,
+                keepOppositeDataset: ev.metaKey,
+              }),
+          }))
+        )
+      );
 
       if (!usage.combiUsagesAvailable) {
         const note = document.createElement("div");
@@ -278,49 +301,31 @@ function createProgramsPanel(
           "banks so far (INT-A..D, USER-A/D/F/AA). See docs/content/format/index.md's Combi Timbre references section.";
         box.appendChild(note);
       } else {
-        const combiHeading = document.createElement("div");
-        combiHeading.className = "usage-heading";
-        combiHeading.textContent = `Combi usage (${usage.combiUsages.length}):`;
-        box.appendChild(combiHeading);
-
-        if (usage.combiUsages.length === 0) {
-          const none = document.createElement("div");
-          none.className = "usage-empty";
-          none.textContent = "No Combi's Timbres reference this Program.";
-          box.appendChild(none);
-        } else {
-          const list = document.createElement("ul");
-          list.className = "usage-list";
-          for (const c of usage.combiUsages) {
-            const li = document.createElement("li");
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "button is-small bank-jump-button usage-jump-button";
-            btn.textContent = `${formatBankNumber({ isProgram: false, bank: c.bank, number: c.number })} "${c.name || "(empty)"}"`;
-            btn.title =
-              "Show this Combi in this pane's Combis view (Shift+click: show in the opposite pane instead, " +
-              "switching its dataset to match this one; Shift+Cmd+click: same, but keep whatever dataset the " +
-              "opposite pane already has open)";
-            if (!c.active) {
-              btn.textContent += " (via an Off Timbre only)";
-              btn.classList.add("timbre-inactive-ref");
-            }
-            btn.addEventListener("click", (ev) => {
-              ev.stopPropagation();  // don't also toggle this usage row closed
-              onJumpToInstrument({
-                isProgram: false,
-                bank: c.bank,
-                number: c.number,
-                from: { kind: "instrument", isProgram: true, bank: program.bank, number: program.number },
-                toOpposite: ev.shiftKey,
-                keepOppositeDataset: ev.metaKey,
-              });
-            });
-            li.appendChild(btn);
-            list.appendChild(li);
-          }
-          box.appendChild(list);
-        }
+        box.appendChild(
+          buildUsageList(
+            `Combi usage (${usage.combiUsages.length}):`,
+            "No Combi's Timbres reference this Program.",
+            usage.combiUsages.map((c) => ({
+              label:
+                `${formatBankNumber({ isProgram: false, bank: c.bank, number: c.number })} "${c.name || "(empty)"}"` +
+                (c.active ? "" : " (via an Off Timbre only)"),
+              inactive: !c.active,
+              title:
+                "Show this Combi in this pane's Combis view (Shift+click: show in the opposite pane instead, " +
+                "switching its dataset to match this one; Shift+Cmd+click: same, but keep whatever dataset the " +
+                "opposite pane already has open)",
+              onJump: (ev) =>
+                onJumpToInstrument({
+                  isProgram: false,
+                  bank: c.bank,
+                  number: c.number,
+                  from: { kind: "instrument", isProgram: true, bank: program.bank, number: program.number },
+                  toOpposite: ev.shiftKey,
+                  keepOppositeDataset: ev.metaKey,
+                }),
+            }))
+          )
+        );
       }
 
       // Information below the usages: the Program's KARMA GE (format doc
