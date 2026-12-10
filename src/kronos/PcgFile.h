@@ -126,6 +126,9 @@ struct ProgramInfo {
 // rule every "is this slot free" check uses (see the definition's comment).
 bool looksLikeEmptyProgramName(const std::string& name);
 
+// The same for Combis: Korg's "Init Combi" and this app's "- Init Combi -".
+bool looksLikeEmptyCombiName(const std::string& name);
+
 // A Timbre's on/off + source-engine status, read from the byte immediately
 // after its [number][bank] pair (byte offset +2 within the Timbre block):
 // the top 3 bits ((byte >> 5) & 0x07) give this status, confirmed against
@@ -1139,6 +1142,32 @@ public:
     CombiCrossDatasetAnalysis analyzeCombiCrossDatasetCopy(const PcgFile& src, int srcBank, int srcNumber,
                                                             int dstBank, int dstNumber) const;
 
+    // Everything a cross-dataset Combi copy needs from its source, whatever
+    // the source is: the Combi's record, and for every Timbre that references
+    // a real Program, that Program's record. combiCopySource() builds one from
+    // an open file; an optional add-on (a Program store) builds its own. Each
+    // source Program is identified by (srcBank, srcNumber) -- the same pair on
+    // every Timbre that shares it, and what a ProgramPlacement refers to; an
+    // add-on may use its own scheme there (e.g. bank -1 + its own id).
+    struct CombiCopySource {
+        std::vector<uint8_t> combiRecord;
+        struct TimbreProgram {
+            int timbreIndex = 0;  // 0-15
+            int srcBank = 0;
+            int srcNumber = 0;
+            std::string name;
+            ProgramBankType bankType = ProgramBankType::Hd1;
+            std::vector<uint8_t> record;
+        };
+        std::vector<TimbreProgram> programs;  // in Timbre order
+        std::vector<UnmappableTimbre> unmappableTimbres;
+    };
+    std::optional<CombiCopySource> combiCopySource(int bank, int number, std::string& error) const;
+
+    // The analysis above for any source (the file-based call builds a
+    // CombiCopySource and calls this).
+    CombiCrossDatasetAnalysis analyzeCombiCrossDatasetCopy(const CombiCopySource& src, int dstBank, int dstNumber) const;
+
     // One decision from analyzeCombiCrossDatasetCopy()'s `unresolved` list: which
     // destination bank (and, optionally, exact slot) to place `srcBank`/
     // `srcNumber`'s Program into. `dstNumber` defaults to -1 ("let apply choose --
@@ -1175,6 +1204,10 @@ public:
     // DESTINATION file: `dest.applyCombiCrossDatasetCopy(srcFile, ...)`.
     CombiRearrangeResult applyCombiCrossDatasetCopy(const PcgFile& src, int srcBank, int srcNumber, int dstBank,
                                                      int dstNumber, const std::vector<ProgramPlacement>& placements);
+    // The same for any source; new Programs are written with
+    // placeProgramRecord().
+    CombiRearrangeResult applyCombiCrossDatasetCopy(const CombiCopySource& src, int dstBank, int dstNumber,
+                                                     const std::vector<ProgramPlacement>& placements);
 
     // Raw 542-byte SBK1 record for one Set List slot, straight from the
     // retained file bytes -- the same two-tier data-flow idea as

@@ -547,8 +547,12 @@ function createCombisPanel(
       // exist in the destination yet and need resolving first.
       makeRowDraggable(tr, {
         zones: true,
-        getPayload: () => ({ datasetId: getDatasetId(), bank: c.bank, number: c.number }),
+        getPayload: () => ({ kind: "combi", datasetId: getDatasetId(), bank: c.bank, number: c.number }),
         classify: ({ dragged, zone }) => {
+          // Only Combis -- a Program or Set List row from the other pane used
+          // to light up here too and start a Combi copy of whatever Combi sat
+          // at its bank/number (found 2026-12-10).
+          if (dragged.kind !== "combi") return null;
           const sameDataset = dragged.datasetId === getDatasetId();
           const emptyTarget = looksLikeEmptyCombiName(c.name);
           // Cross-dataset: the ONE allowed gesture is copy-into-empty (the
@@ -564,6 +568,31 @@ function createCombisPanel(
         },
         onDrop: async ({ source, zone }) => {
           if (source.datasetId === getDatasetId() && source.bank === c.bank && source.number === c.number) return;  // dropped on itself
+
+          // A Combi from an add-on (drag-and-drop.js's makeExternalDragSource()):
+          // its registered handler runs the copy, typically through
+          // startCombiCrossDatasetCopy() with its own analyze/apply.
+          if (source.external) {
+            if (!looksLikeEmptyCombiName(c.name)) return;
+            const handler = externalDropHandlers.get(source.external);
+            if (!handler) {
+              showToast(`Nothing handles a drop from "${source.external}".`, { isError: true });
+              return;
+            }
+            await handler(source, {
+              isProgram: false,
+              datasetId: getDatasetId(),
+              bank: c.bank,
+              number: c.number,
+              dstPaneEl: panelTable.closest(".pane"),
+              targetLabel: formatBankNumber({ isProgram: false, bank: c.bank, number: c.number }),
+              onApplied: async () => {
+                await onNeedsFullReload();
+                await onRefreshOppositeLibrary(getDatasetId());
+              },
+            });
+            return;
+          }
 
           const sourceLabel = formatBankNumber({ isProgram: false, bank: source.bank, number: source.number });
           const targetLabel = formatBankNumber({ isProgram: false, bank: c.bank, number: c.number });

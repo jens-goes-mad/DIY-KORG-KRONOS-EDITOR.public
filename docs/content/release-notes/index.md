@@ -30,6 +30,9 @@ in the repo for that level of detail).
   name in the Set List data. Reading was not affected. Records are now read where the
   Kronos puts them. If you copied, moved, sorted or reset entries with an earlier version,
   check those entries on the Kronos.
+- **Fixed: dragging a Program or Set List entry onto an empty Combi slot** in the other pane
+  started a Combi copy (of whichever Combi had that bank and number). Each table now only
+  accepts its own kind of row.
 - **Fixed: Combis "Reset all entries"** stopped before the last slot (sometimes the one
   before it) when the bank had run out of blank Combis to copy from.
 - **Copying a Combi to another dataset**: one button per destination bank places all

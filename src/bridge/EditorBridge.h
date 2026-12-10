@@ -570,6 +570,16 @@ public:
     std::string placeProgramRecordRaw(int datasetId, int bank, int number, const std::vector<uint8_t>& record,
                                       kronos::ProgramBankType type);
 
+    // NOT bound to JS: analyzeCombiCrossDatasetCopy()/applyCombiCrossDatasetCopy()
+    // for a Combi that comes from outside any open dataset (an optional
+    // add-on's own store), described by a PcgFile::CombiCopySource. Same
+    // results, same JS shapes; `placements` is the same JS array the
+    // dataset-to-dataset apply takes.
+    choc::value::Value analyzeCombiCopyRaw(int dstDatasetId, const kronos::PcgFile::CombiCopySource& src, int dstBank,
+                                           int dstNumber);
+    choc::value::Value applyCombiCopyRaw(int dstDatasetId, const kronos::PcgFile::CombiCopySource& src, int dstBank,
+                                         int dstNumber, const choc::value::ValueView& placements);
+
     // Same "direct C++ caller" reasoning as the Raw pair above -- main.cpp's
     // own quit-confirmation guard (2026-08-26, see STATE.md) needs to ask
     // "is there ANYTHING unsaved, across every open dataset, in any pane of
@@ -588,6 +598,7 @@ public:
     void closeAllDatasets();
 
 private:
+    static choc::value::Value combiCopyAnalysisValue(const kronos::PcgFile::CombiCrossDatasetAnalysis& analysis);
     struct Dataset {
         kronos::PcgFile file;
         std::string displayName;  // the path it was opened from (both openFile() and openFileDialog() set this to the real path)

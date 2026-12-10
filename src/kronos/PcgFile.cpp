@@ -535,7 +535,6 @@ bool isConfirmedTimbreProgramBank(int programBank) { return confirmedTimbreCodeF
 // byte-identical empty slots, which only buried the real duplicates and
 // gave nothing worth resolving (2026-10-11, per direct request).
 namespace {
-bool looksLikeEmptyCombiName(const std::string& name);    // defined further down
 }  // namespace
 
 template <class Info>
@@ -1146,8 +1145,6 @@ PcgFile::ResetProgramResult PcgFile::resetProgram(int bank, int number,
     return result;
 }
 
-namespace {
-
 // Case-insensitive "does this Combi's name look like an empty/placeholder
 // slot" check, used by copyCombi() below to decide whether a drop target is
 // safe to copy into. A substring match (not exact-equals) so it also
@@ -1157,13 +1154,17 @@ namespace {
 // (an exact, case-sensitive match on "Init Combi"), which is answering a
 // different question (find a byte-identical DONOR to vacate a slot into,
 // not "is this slot safe to overwrite") and isn't touched by this helper.
+// Public (PcgFile.h): the private library's import skips empty slots by
+// this rule.
 bool looksLikeEmptyCombiName(const std::string& name) {
     std::string lower = name;
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
     return lower.find("init combi") != std::string::npos;
 }
 
-// Overwrites a Combi record's 24-byte name field (offset 4 -- see
+namespace {
+
+// Overwrites a Combi record's 24-byte name field (offset 0 -- see
 // docs/content/format/index.md §5) in place with "- Init Combi -", the
 // marker this app puts on a slot it has deliberately vacated (a Combi moved
 // out of it by moveCombiToBank(), or a slot reset by resetCombi()).
@@ -1886,65 +1887,83 @@ std::string checkCombiCopyDestination(const PcgFile& dest, int dstBank, int dstN
 }
 }  // namespace
 
-PcgFile::CombiCrossDatasetAnalysis PcgFile::analyzeCombiCrossDatasetCopy(const PcgFile& src, int srcBank,
-                                                                          int srcNumber, int dstBank,
-                                                                          int dstNumber) const {
-    CombiCrossDatasetAnalysis result;
-
-    if (srcBank < 0 || srcBank >= static_cast<int>(src.combiBankLocations_.size()) || srcNumber < 0 ||
-        static_cast<uint32_t>(srcNumber) >= src.combiBankLocations_[static_cast<size_t>(srcBank)].numRecords) {
-        result.error = "No such source Combi";
-        return result;
+std::optional<PcgFile::CombiCopySource> PcgFile::combiCopySource(int bank, int number, std::string& error) const {
+    if (bank < 0 || bank >= static_cast<int>(combiBankLocations_.size()) || number < 0 ||
+        static_cast<uint32_t>(number) >= combiBankLocations_[static_cast<size_t>(bank)].numRecords) {
+        error = "No such source Combi";
+        return std::nullopt;
     }
-    result.error = checkCombiCopyDestination(*this, dstBank, dstNumber);
-    if (!result.error.empty()) return result;
-
-    const CombiInfo* srcCombi = nullptr;
-    for (const auto& combi : src.combis_) {
-        if (combi.bank == srcBank && combi.number == srcNumber) {
-            srcCombi = &combi;
+    const CombiInfo* combi = nullptr;
+    for (const auto& c : combis_) {
+        if (c.bank == bank && c.number == number) {
+            combi = &c;
             break;
         }
     }
-    if (!srcCombi) {
-        result.error = "Couldn't read the source Combi";
-        return result;
+    auto record = combiRecordBytes(bank, number);
+    if (!combi || !record) {
+        error = "Couldn't read the source Combi";
+        return std::nullopt;
     }
 
-    // Dedup by (srcBank, srcNumber) -- several Timbres can reference the same
-    // Program; each gets its own `dependencies` entry (so the UI can list
-    // every Timbre), but only ONE `unresolved` entry per unique Program.
-    std::vector<std::pair<int, int>> seenUnresolvedPrograms;
-    for (int i = 0; i < static_cast<int>(srcCombi->timbres.size()); ++i) {
-        const auto& t = srcCombi->timbres[static_cast<size_t>(i)];
+    CombiCopySource source;
+    source.combiRecord = std::move(*record);
+    for (int i = 0; i < static_cast<int>(combi->timbres.size()); ++i) {
+        const auto& t = combi->timbres[static_cast<size_t>(i)];
         if (t.isDefault) continue;
         // GM/G(n)/g(n) (permanently indexless, built into every unit) or a
         // genuinely unidentified raw code -- neither is file-specific data
         // to resolve; the apply step copies these Timbres' raw bytes
-        // through unchanged instead of listing them here. Only the latter
-        // (timbreBankName() has no name for it either) is worth telling the
-        // caller about -- GM/G(n)/g(n) are confirmed, universal, hardware-
-        // builtin content, guaranteed meaningful in ANY destination file, so
-        // there's nothing uncertain to warn about there.
+        // through unchanged. Only the latter (timbreBankName() has no name
+        // for it either) is worth telling the caller about -- GM/G(n)/g(n)
+        // are confirmed, universal, hardware-builtin content.
         const int programBank = programBankForConfirmedTimbreCode(t.rawBankCode);
         if (programBank < 0) {
-            if (timbreBankName(t.rawBankCode).empty()) {
-                result.unmappableTimbres.push_back({i, t.rawBankCode, t.number});
-            }
+            if (timbreBankName(t.rawBankCode).empty()) source.unmappableTimbres.push_back({i, t.rawBankCode, t.number});
             continue;
         }
+        const ProgramInfo* program = findProgram(programBank, t.number);
+        auto programRecord = programRecordBytes(programBank, t.number);
+        if (!program || !programRecord) continue;  // a bank this file leaves out -- bytes pass through unchanged
+        source.programs.push_back({i, program->bank, program->number, program->name, program->bankType, std::move(*programRecord)});
+    }
+    return source;
+}
 
-        const ProgramInfo* srcProgram = src.findProgram(programBank, t.number);
-        if (!srcProgram) continue;  // shouldn't happen -- a confirmed bank/number should always have a real ProgramInfo
+PcgFile::CombiCrossDatasetAnalysis PcgFile::analyzeCombiCrossDatasetCopy(const PcgFile& src, int srcBank,
+                                                                          int srcNumber, int dstBank,
+                                                                          int dstNumber) const {
+    std::string error;
+    const auto source = src.combiCopySource(srcBank, srcNumber, error);
+    if (!source) {
+        CombiCrossDatasetAnalysis result;
+        result.error = error;
+        return result;
+    }
+    return analyzeCombiCrossDatasetCopy(*source, dstBank, dstNumber);
+}
 
+PcgFile::CombiCrossDatasetAnalysis PcgFile::analyzeCombiCrossDatasetCopy(const CombiCopySource& src, int dstBank,
+                                                                          int dstNumber) const {
+    CombiCrossDatasetAnalysis result;
+    result.error = checkCombiCopyDestination(*this, dstBank, dstNumber);
+    if (!result.error.empty()) return result;
+    result.unmappableTimbres = src.unmappableTimbres;
+
+    // Several Timbres can reference the same Program; each gets its own
+    // `dependencies` entry (so the UI can list every Timbre), but only ONE
+    // `unresolved` entry per unique source Program.
+    std::vector<const CombiCopySource::TimbreProgram*> seenUnresolvedPrograms;
+    for (const auto& tp : src.programs) {
         TimbreProgramDependency dep;
-        dep.timbreIndex = i;
-        dep.srcBank = srcProgram->bank;
-        dep.srcNumber = srcProgram->number;
-        dep.name = srcProgram->name;
-        dep.bankType = srcProgram->bankType;
+        dep.timbreIndex = tp.timbreIndex;
+        dep.srcBank = tp.srcBank;
+        dep.srcNumber = tp.srcNumber;
+        dep.name = tp.name;
+        dep.bankType = tp.bankType;
+        const uint64_t hash = hashProgramRecord(tp.record.data(), tp.record.size());
         for (const auto& p : programs_) {
-            if (p.contentHash == srcProgram->contentHash) {
+            if (p.contentHash == hash) {
                 dep.found = true;
                 dep.foundBank = p.bank;
                 dep.foundNumber = p.number;
@@ -1953,25 +1972,22 @@ PcgFile::CombiCrossDatasetAnalysis PcgFile::analyzeCombiCrossDatasetCopy(const P
         }
         result.dependencies.push_back(dep);
 
-        if (!dep.found &&
-            std::none_of(seenUnresolvedPrograms.begin(), seenUnresolvedPrograms.end(),
-                         [&](const auto& bn) { return bn.first == dep.srcBank && bn.second == dep.srcNumber; })) {
-            seenUnresolvedPrograms.push_back({dep.srcBank, dep.srcNumber});
+        if (!dep.found && std::none_of(seenUnresolvedPrograms.begin(), seenUnresolvedPrograms.end(), [&](const auto* seen) {
+                return seen->srcBank == tp.srcBank && seen->srcNumber == tp.srcNumber;
+            })) {
+            seenUnresolvedPrograms.push_back(&tp);
         }
     }
 
-    for (const auto& [b, n] : seenUnresolvedPrograms) {
-        const ProgramInfo* srcProgram = src.findProgram(b, n);
-        if (!srcProgram) continue;
-
+    for (const auto* tp : seenUnresolvedPrograms) {
         UnresolvedProgram unresolved;
-        unresolved.srcBank = b;
-        unresolved.srcNumber = n;
-        unresolved.name = srcProgram->name;
-        unresolved.bankType = srcProgram->bankType;
+        unresolved.srcBank = tp->srcBank;
+        unresolved.srcNumber = tp->srcNumber;
+        unresolved.name = tp->name;
+        unresolved.bankType = tp->bankType;
         for (size_t bankIdx = 0; bankIdx < programBankLocations_.size(); ++bankIdx) {
             const auto& loc = programBankLocations_[bankIdx];
-            if (!loc.present || loc.bankType != srcProgram->bankType) continue;
+            if (!loc.present || loc.bankType != tp->bankType) continue;
             const bool hasFreeSlot = std::any_of(programs_.begin(), programs_.end(), [&](const ProgramInfo& p) {
                 return p.bank == static_cast<int>(bankIdx) && looksLikeEmptyProgramName(p.name);
             });
@@ -1987,27 +2003,22 @@ PcgFile::CombiCrossDatasetAnalysis PcgFile::analyzeCombiCrossDatasetCopy(const P
 PcgFile::CombiRearrangeResult PcgFile::applyCombiCrossDatasetCopy(const PcgFile& src, int srcBank, int srcNumber,
                                                                     int dstBank, int dstNumber,
                                                                     const std::vector<ProgramPlacement>& placements) {
-    CombiRearrangeResult result;
-
-    if (srcBank < 0 || srcBank >= static_cast<int>(src.combiBankLocations_.size()) || srcNumber < 0 ||
-        static_cast<uint32_t>(srcNumber) >= src.combiBankLocations_[static_cast<size_t>(srcBank)].numRecords) {
-        result.error = "No such source Combi";
+    std::string error;
+    const auto source = src.combiCopySource(srcBank, srcNumber, error);
+    if (!source) {
+        CombiRearrangeResult result;
+        result.error = error;
         return result;
     }
+    return applyCombiCrossDatasetCopy(*source, dstBank, dstNumber, placements);
+}
+
+PcgFile::CombiRearrangeResult PcgFile::applyCombiCrossDatasetCopy(const CombiCopySource& src, int dstBank,
+                                                                    int dstNumber,
+                                                                    const std::vector<ProgramPlacement>& placements) {
+    CombiRearrangeResult result;
     result.error = checkCombiCopyDestination(*this, dstBank, dstNumber);
     if (!result.error.empty()) return result;
-
-    const CombiInfo* srcCombi = nullptr;
-    for (const auto& combi : src.combis_) {
-        if (combi.bank == srcBank && combi.number == srcNumber) {
-            srcCombi = &combi;
-            break;
-        }
-    }
-    if (!srcCombi) {
-        result.error = "Couldn't read the source Combi";
-        return result;
-    }
 
     // Pass 1: resolve every real Program dependency WITHOUT writing anything
     // yet -- all-or-nothing, same discipline resolveDuplicates() uses for its
@@ -2020,44 +2031,37 @@ PcgFile::CombiRearrangeResult PcgFile::applyCombiCrossDatasetCopy(const PcgFile&
         int dstProgramNumber;
     };
     struct ResolvedProgram {
-        int srcBank, srcNumber, dstBank, dstNumber;
+        const CombiCopySource::TimbreProgram* source;
+        int dstBank, dstNumber;
         bool alreadyPresent;  // true = an existing match was reused, false = a fresh copy is needed in pass 2
     };
     std::vector<Resolution> resolutions;
     std::vector<ResolvedProgram> resolvedPrograms;
 
-    for (int i = 0; i < static_cast<int>(srcCombi->timbres.size()); ++i) {
-        const auto& t = srcCombi->timbres[static_cast<size_t>(i)];
-        if (t.isDefault) continue;
-        const int programBank = programBankForConfirmedTimbreCode(t.rawBankCode);
-        if (programBank < 0) continue;  // GM/unidentified -- Timbre bytes pass through unchanged below
-
-        const ProgramInfo* srcProgram = src.findProgram(programBank, t.number);
-        if (!srcProgram) continue;
-
+    for (const auto& tp : src.programs) {
         // Already resolved this exact source Program earlier in this same loop?
         auto already = std::find_if(resolvedPrograms.begin(), resolvedPrograms.end(), [&](const ResolvedProgram& r) {
-            return r.srcBank == srcProgram->bank && r.srcNumber == srcProgram->number;
+            return r.source->srcBank == tp.srcBank && r.source->srcNumber == tp.srcNumber;
         });
         if (already != resolvedPrograms.end()) {
-            resolutions.push_back({i, already->dstBank, already->dstNumber});
+            resolutions.push_back({tp.timbreIndex, already->dstBank, already->dstNumber});
             continue;
         }
 
-        auto foundIt = std::find_if(programs_.begin(), programs_.end(),
-                                     [&](const ProgramInfo& p) { return p.contentHash == srcProgram->contentHash; });
+        const uint64_t hash = hashProgramRecord(tp.record.data(), tp.record.size());
+        auto foundIt = std::find_if(programs_.begin(), programs_.end(), [&](const ProgramInfo& p) { return p.contentHash == hash; });
         if (foundIt != programs_.end()) {
-            resolvedPrograms.push_back({srcProgram->bank, srcProgram->number, foundIt->bank, foundIt->number, true});
-            resolutions.push_back({i, foundIt->bank, foundIt->number});
+            resolvedPrograms.push_back({&tp, foundIt->bank, foundIt->number, true});
+            resolutions.push_back({tp.timbreIndex, foundIt->bank, foundIt->number});
             continue;
         }
 
         auto placementIt = std::find_if(placements.begin(), placements.end(), [&](const ProgramPlacement& pl) {
-            return pl.srcBank == srcProgram->bank && pl.srcNumber == srcProgram->number;
+            return pl.srcBank == tp.srcBank && pl.srcNumber == tp.srcNumber;
         });
         if (placementIt == placements.end()) {
-            result.error = "No destination chosen for \"" + srcProgram->name + "\" (" + std::to_string(srcProgram->bank) +
-                            "/" + std::to_string(srcProgram->number) + ")";
+            result.error = "No destination chosen for \"" + tp.name + "\" (" + std::to_string(tp.srcBank) + "/" +
+                           std::to_string(tp.srcNumber) + ")";
             return result;
         }
 
@@ -2072,7 +2076,7 @@ PcgFile::CombiRearrangeResult PcgFile::applyCombiCrossDatasetCopy(const PcgFile&
                 return p.bank == placementIt->dstBank && p.number == placementIt->dstNumber && looksLikeEmptyProgramName(p.name);
             });
             if (!stillEmpty) {
-                result.error = "The chosen destination slot for \"" + srcProgram->name + "\" is no longer free -- pick another.";
+                result.error = "The chosen destination slot for \"" + tp.name + "\" is no longer free -- pick another.";
                 return result;
             }
             chosenNumber = placementIt->dstNumber;
@@ -2083,45 +2087,37 @@ PcgFile::CombiRearrangeResult PcgFile::applyCombiCrossDatasetCopy(const PcgFile&
                 }
             }
             if (chosenNumber < 0) {
-                result.error = "No free slot left in the chosen bank for \"" + srcProgram->name + "\"";
+                result.error = "No free slot left in the chosen bank for \"" + tp.name + "\"";
                 return result;
             }
         }
-
-        resolvedPrograms.push_back({srcProgram->bank, srcProgram->number, placementIt->dstBank, chosenNumber, false});
-        resolutions.push_back({i, placementIt->dstBank, chosenNumber});
+        resolvedPrograms.push_back({&tp, placementIt->dstBank, chosenNumber, false});
+        resolutions.push_back({tp.timbreIndex, placementIt->dstBank, chosenNumber});
     }
 
-    // Pass 2: copy each genuinely new Program (skip ones that reused an
-    // existing match -- the destination already holds this exact content at
-    // the chosen slot, so copying it again would just be a redundant
-    // no-op write; only the fresh ones need the call at all).
+    // Pass 2: write each genuinely new Program (skip ones that reused an
+    // existing match -- the destination already holds this exact content).
     for (const auto& rp : resolvedPrograms) {
         if (rp.alreadyPresent) continue;
-        auto copyError = copyProgramFrom(src, rp.srcBank, rp.srcNumber, rp.dstBank, rp.dstNumber);
-        if (copyError.has_value()) {
-            result.error =
-                "Couldn't copy Program " + std::to_string(rp.srcBank) + "/" + std::to_string(rp.srcNumber) + " into the destination";
+        if (placeProgramRecord(rp.source->record, rp.source->bankType, rp.dstBank, rp.dstNumber).has_value()) {
+            result.error = "Couldn't copy Program " + std::to_string(rp.source->srcBank) + "/" +
+                           std::to_string(rp.source->srcNumber) + " into the destination";
             return result;
         }
     }
 
     // Rewrite a COPY of the source Combi's own bytes so every real Program-
-    // referencing Timbre points at its resolved destination -- src itself is
+    // referencing Timbre points at its resolved destination -- the source is
     // never touched. GM/unidentified/default Timbres' bytes pass through
     // unchanged (never in `resolutions`).
-    auto combiBytes = src.combiRecordBytes(srcBank, srcNumber);
-    if (!combiBytes) {
-        result.error = "Couldn't read the source Combi's raw bytes";
-        return result;
-    }
+    auto combiBytes = src.combiRecord;
     for (const auto& res : resolutions) {
         const int rawCode = confirmedTimbreCodeForProgramBank(res.dstProgramBank);
         if (rawCode < 0) continue;  // shouldn't happen -- every dest bank here came from a confirmed source translation
-        writeTimbreProgramRef(combiBytes->data(), combiBytes->size(), res.timbreIndex, res.dstProgramNumber, rawCode);
+        writeTimbreProgramRef(combiBytes.data(), combiBytes.size(), res.timbreIndex, res.dstProgramNumber, rawCode);
     }
 
-    if (!putCombiRecordBytes(dstBank, dstNumber, *combiBytes)) {
+    if (!putCombiRecordBytes(dstBank, dstNumber, combiBytes)) {
         result.error = "Couldn't write the Combi into its destination slot (record size mismatch)";
         return result;
     }

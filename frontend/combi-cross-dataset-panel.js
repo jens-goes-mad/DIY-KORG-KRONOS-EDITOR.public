@@ -272,10 +272,12 @@ function renderSession(mounted, open, session) {
     return lit.html`
       <div class="cross-dataset-unresolved-row">
         <div class="cross-dataset-unresolved-label">
-          ${timbreLabel(program.timbres)}: ${program.name || "(unnamed)"} ${formatBankNumber(
-      { isProgram: true, bank: program.srcBank, number: program.srcNumber },
-      program.bankType
-    )}
+          ${timbreLabel(program.timbres)}: ${program.name || "(unnamed)"} ${
+      // A source outside any dataset (an add-on's store) has no bank: srcBank < 0.
+      program.srcBank < 0
+        ? ""
+        : formatBankNumber({ isProgram: true, bank: program.srcBank, number: program.srcNumber }, program.bankType)
+    }
         </div>
         ${
           program.candidateBanks.length === 0
@@ -421,7 +423,10 @@ function closeSession() {
 // cross-dataset empty-slot drop. Always runs the read-only analysis first;
 // applies immediately with no panel at all if nothing needs a decision
 // (every dependency already present in the destination), otherwise opens
-// the panel above.
+// the panel above. `analyze()` / `apply(placements)` default to the bridge's
+// dataset-to-dataset calls; a source outside any dataset (an add-on, via
+// drag-and-drop.js's external drop handlers) passes its own, returning the
+// same shapes.
 async function startCombiCrossDatasetCopy({
   srcDatasetId,
   srcBank,
@@ -433,15 +438,18 @@ async function startCombiCrossDatasetCopy({
   sourceLabel,
   targetLabel,
   onApplied,
+  analyze = () => window.analyzeCombiCrossDatasetCopy(srcDatasetId, srcBank, srcNumber, dstDatasetId, dstBank, dstNumber),
+  apply = (placements) =>
+    window.applyCombiCrossDatasetCopy(srcDatasetId, srcBank, srcNumber, dstDatasetId, dstBank, dstNumber, placements),
 }) {
-  const analysis = await window.analyzeCombiCrossDatasetCopy(srcDatasetId, srcBank, srcNumber, dstDatasetId, dstBank, dstNumber);
+  const analysis = await analyze();
   if (!analysis.ok) {
     showToast(analysis.error, { isError: true });
     return;
   }
 
   if (analysis.unresolved.length === 0) {
-    const result = await window.applyCombiCrossDatasetCopy(srcDatasetId, srcBank, srcNumber, dstDatasetId, dstBank, dstNumber, []);
+    const result = await apply([]);
     if (!result.ok) {
       showToast(result.error, { isError: true });
       return;
@@ -470,15 +478,7 @@ async function startCombiCrossDatasetCopy({
     sourceLabel,
     targetLabel,
     onApply: async (placements) => {
-      const result = await window.applyCombiCrossDatasetCopy(
-        srcDatasetId,
-        srcBank,
-        srcNumber,
-        dstDatasetId,
-        dstBank,
-        dstNumber,
-        placements
-      );
+      const result = await apply(placements);
       if (!result.ok) {
         showToast(result.error, { isError: true });
         return false;

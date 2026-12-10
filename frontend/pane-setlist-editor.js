@@ -954,9 +954,9 @@ function createSetlistPanel(
       // already refuse an onto-occupied copy for.
       makeRowDraggable(tr, {
         zones: true,
-        getPayload: () => ({ datasetId: getDatasetId(), setlistIndex: currentSetlistIndex, index: entry.index }),
+        getPayload: () => ({ kind: "setlist", datasetId: getDatasetId(), setlistIndex: currentSetlistIndex, index: entry.index }),
         classify: ({ dragged, zone }) => {
-          if (dragged.datasetId !== getDatasetId()) return null;
+          if (dragged.kind !== "setlist" || dragged.datasetId !== getDatasetId()) return null;
           if (zone === "on" && !looksLikeEmptySetlistName(entry.label)) return null;
           const reorder = zone !== "on" && dragged.setlistIndex === currentSetlistIndex;
           return { effect: reorder ? "move" : "copy" };

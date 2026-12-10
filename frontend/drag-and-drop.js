@@ -213,11 +213,15 @@ function makeRowDraggable(tr, { zones = false, getPayload, classify, onDrop }) {
 // element outside this app's own tables that can be dragged onto one of
 // them. Its payload goes through the same `draggedRow` side channel, so the
 // tables' classify() sees it while hovering; it must carry
-// `external: "<kind>"` and `datasetId: null` (it belongs to no open
-// dataset) plus whatever the target table checks (a Program: `bankType`).
-// The drop itself goes to the handler registered for that kind
-// (registerExternalDropHandler(); app.js's onDropProgram()), which returns
-// { ok, message } or { ok: false, error }.
+// `external: "<handler name>"`, `datasetId: null` (it belongs to no open
+// dataset), `kind` ("program" | "combi", what the target table accepts)
+// plus whatever that table checks (a Program: `bankType`). The drop itself
+// goes to the handler registered under that name
+// (registerExternalDropHandler()) with the target slot: for a Program
+// (app.js's onDropProgram()) it returns { ok, message } or
+// { ok: false, error }; for a Combi (pane-combi-editor.js) it gets
+// { dstPaneEl, targetLabel, onApplied } too and runs the copy itself,
+// typically via startCombiCrossDatasetCopy().
 const externalDropHandlers = new Map();
 
 function registerExternalDropHandler(kind, handler) {

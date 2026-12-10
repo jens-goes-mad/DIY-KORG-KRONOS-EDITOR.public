@@ -479,9 +479,9 @@ function createProgramsPanel(
       // that gesture is for.
       makeRowDraggable(tr, {
         zones: true,
-        getPayload: () => ({ datasetId: getDatasetId(), bank: p.bank, number: p.number, bankType: p.bankType }),
+        getPayload: () => ({ kind: "program", datasetId: getDatasetId(), bank: p.bank, number: p.number, bankType: p.bankType }),
         classify: ({ dragged, zone, shiftKey }) => {
-          if (dragged.bankType !== p.bankType) return null;
+          if (dragged.kind !== "program" || dragged.bankType !== p.bankType) return null;
           const sameDataset = dragged.datasetId === getDatasetId();
           if (zone === "on") {
             if (shiftKey && !sameDataset) return null;  // swap is same-dataset only

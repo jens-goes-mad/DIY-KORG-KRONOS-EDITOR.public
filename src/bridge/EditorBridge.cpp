@@ -81,10 +81,9 @@ std::vector<uint8_t> bytesArg(const choc::value::ValueView& args, size_t index) 
 // slot" sentinel) when omitted, so older-shaped placement objects (bank
 // only) still work unchanged. Empty if the argument is missing or isn't an
 // array.
-std::vector<kronos::PcgFile::ProgramPlacement> placementsArg(const choc::value::ValueView& args, size_t index) {
+// A JS array of {srcBank, srcNumber, dstBank, dstNumber}.
+std::vector<kronos::PcgFile::ProgramPlacement> placementsFromArray(const choc::value::ValueView& arr) {
     std::vector<kronos::PcgFile::ProgramPlacement> result;
-    if (!args.isArray() || args.size() <= index) return result;
-    auto arr = args[static_cast<uint32_t>(index)];
     if (!arr.isArray()) return result;
     result.reserve(arr.size());
     for (uint32_t i = 0; i < arr.size(); ++i) {
@@ -97,6 +96,11 @@ std::vector<kronos::PcgFile::ProgramPlacement> placementsArg(const choc::value::
         result.push_back(placement);
     }
     return result;
+}
+
+std::vector<kronos::PcgFile::ProgramPlacement> placementsArg(const choc::value::ValueView& args, size_t index) {
+    if (!args.isArray() || args.size() <= index) return {};
+    return placementsFromArray(args[static_cast<uint32_t>(index)]);
 }
 
 // Reads args[index] as a JS array of {bank, number} objects (the Duplicates
@@ -1602,7 +1606,28 @@ choc::value::Value EditorBridge::analyzeCombiCrossDatasetCopy(const choc::value:
     if (srcFile == nullptr) return makeError("Dataset " + std::to_string(srcDatasetId) + " has no file loaded");
     if (dstFile == nullptr) return makeError("Dataset " + std::to_string(dstDatasetId) + " has no file loaded");
 
-    auto analysis = dstFile->analyzeCombiCrossDatasetCopy(*srcFile, srcBank, srcNumber, dstBank, dstNumber);
+    return combiCopyAnalysisValue(dstFile->analyzeCombiCrossDatasetCopy(*srcFile, srcBank, srcNumber, dstBank, dstNumber));
+}
+
+choc::value::Value EditorBridge::analyzeCombiCopyRaw(int dstDatasetId, const kronos::PcgFile::CombiCopySource& src,
+                                                     int dstBank, int dstNumber) {
+    auto* dstFile = fileOf(dstDatasetId);
+    if (dstFile == nullptr) return makeError("Dataset " + std::to_string(dstDatasetId) + " has no file loaded");
+    return combiCopyAnalysisValue(dstFile->analyzeCombiCrossDatasetCopy(src, dstBank, dstNumber));
+}
+
+choc::value::Value EditorBridge::applyCombiCopyRaw(int dstDatasetId, const kronos::PcgFile::CombiCopySource& src,
+                                                   int dstBank, int dstNumber, const choc::value::ValueView& placements) {
+    auto* dstFile = fileOf(dstDatasetId);
+    if (dstFile == nullptr) return makeError("Dataset " + std::to_string(dstDatasetId) + " has no file loaded");
+    auto result = dstFile->applyCombiCrossDatasetCopy(src, dstBank, dstNumber, placementsFromArray(placements));
+    if (!result.ok) return makeError(result.error);
+    auto value = makeOk();
+    value.setMember("setlistRefsRepointed", result.setlistRefsRepointed);
+    return value;
+}
+
+choc::value::Value EditorBridge::combiCopyAnalysisValue(const kronos::PcgFile::CombiCrossDatasetAnalysis& analysis) {
     if (!analysis.ok) return makeError(analysis.error);
 
     auto value = makeOk();
