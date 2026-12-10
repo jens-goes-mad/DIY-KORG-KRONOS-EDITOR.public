@@ -42,6 +42,119 @@ function formatTimbreChannel(raw) {
   return "Ch ?";
 }
 
+// KARMA Modules A-D, as information (format doc §6.4): each module that
+// runs or has a GE other than 0 (Korg's default), one per line like the
+// Timbres below. A module whose Run is off is muted -- shown dimmed.
+function buildKarmaModules(combi) {
+  const wrap = document.createElement("div");
+  const modules = (combi.karmaModules || [])
+    .map((m, i) => ({ ...m, letter: "ABCD"[i] }))
+    .filter((m) => m.run || m.ge > 0);
+  const heading = document.createElement("div");
+  heading.className = "usage-heading";
+  heading.textContent = modules.length ? "KARMA modules:" : "KARMA modules: none set";
+  wrap.appendChild(heading);
+  if (!modules.length) return wrap;
+  const list = document.createElement("ul");
+  list.className = "usage-list timbre-list";
+  for (const m of modules) {
+    const li = document.createElement("li");
+    li.className = m.run ? "" : "timbre-inactive-ref";
+    const label = document.createElement("span");
+    label.className = "timbre-label";
+    label.textContent = `Module ${m.letter}:`;
+    li.append(label, karmaGeSpan(m.ge));
+    if (!m.run) li.append(" (not running)");
+    list.appendChild(li);
+  }
+  wrap.appendChild(list);
+  return wrap;
+}
+
+
+// The expandable detail row under a Combi: its KARMA modules and its switched-
+// on Timbres, one per line -- shared by this file's Combis table and any other
+// Combi list (an add-on's, e.g. the private library's view), so both look and
+// behave the same. `colSpan` = the table's column count. `describeTimbre(t)`
+// returns how one Timbre's Program reads there:
+//   { ref, refSuffix, name, sampleKind, onJump(ev) | null, jumpTitle }
+// -- with `onJump`, the reference is a jump button (stopPropagation is done
+// here), otherwise plain text. `combi.timbres` entries need status, volume,
+// midiChannel; `combi.karmaModules` [{ge, run}] (EditorBridge::combiToValue()).
+function buildCombiDetailRow(combi, colSpan, describeTimbre) {
+  const tr = document.createElement("tr");
+  tr.className = "editor-row";  // reuses the shared expand-row look from pane.js/style.css
+  const td = document.createElement("td");
+  td.colSpan = colSpan;
+
+  td.appendChild(buildKarmaModules(combi));
+
+  const heading = document.createElement("div");
+  heading.className = "usage-heading";
+  heading.textContent = "Timbre Program references:";
+  td.appendChild(heading);
+
+  // Off Timbres are omitted entirely rather than listed dimmed -- a
+  // 16-Timbre Combi that only really uses 2 or 3 doesn't need 13 lines to
+  // scroll past. Filtered on status only, NOT isDefault (2026-10-11, per
+  // direct request): isDefault means "Program reference is 0/0", which is
+  // also a real INT-A 000 reference -- e.g. K1_20260418.PCG's U-A 000
+  // Timbre 4 is on at Volume 118 pointing there, and used to be hidden.
+  // One Timbre per line so a long Program reference has the row's full width
+  // to wrap into. `i` stays the Timbre's own ORIGINAL 1-16 slot number even
+  // with entries skipped.
+  const activeTimbres = combi.timbres.filter((t) => t.status !== TIMBRE_STATUS_OFF);
+  if (activeTimbres.length === 0) {
+    const none = document.createElement("div");
+    none.className = "usage-empty";
+    none.textContent = "All 16 Timbres are switched off.";
+    td.appendChild(none);
+  } else {
+    const list = document.createElement("ul");
+    list.className = "usage-list timbre-list";
+    combi.timbres.forEach((t, i) => {
+      if (t.status === TIMBRE_STATUS_OFF) return;
+      const li = document.createElement("li");
+      // Dimmed when it's on at Volume 0 -- assigned but silent.
+      li.className = isTimbreVolumeZero(t) ? "timbre-inactive-ref" : "";
+      const label = document.createElement("span");
+      label.className = "timbre-label";
+      label.textContent = `Timbre ${i + 1}:`;
+      const channel = document.createElement("span");
+      channel.className = "timbre-channel";
+      channel.textContent = formatTimbreChannel(t.midiChannel);
+      channel.title = "MIDI channel";
+      const d = describeTimbre(t);
+      // A jump button looks/behaves like the Setlist table's own Bank button
+      // (pane-setlist-editor.js); plain text when there's nowhere to jump.
+      let refSpan;
+      if (d.onJump) {
+        refSpan = document.createElement("button");
+        refSpan.type = "button";
+        refSpan.className = "button is-small bank-jump-button timbre-ref";
+        refSpan.title = d.jumpTitle || "";
+        refSpan.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          d.onJump(ev);
+        });
+      } else {
+        refSpan = document.createElement("span");
+        refSpan.className = "timbre-ref";
+      }
+      setLabelWithSampleIcon(refSpan, d.ref, d.sampleKind || null, d.refSuffix || "");
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "timbre-name";
+      nameSpan.textContent = d.name || "";
+      li.append(label, channel, refSpan, nameSpan);
+      list.appendChild(li);
+    });
+    td.appendChild(list);
+  }
+
+  tr.appendChild(td);
+  return tr;
+}
+
 // Combis table: filter/search + per-bank filter buttons + a Combis-only Set
 // List filter dropdown (elements.bankFilterRow/selectControlRow -- the
 // shared coordinator in pane.js owns their surrounding DOM/show-hide, this
@@ -275,133 +388,37 @@ function createCombisPanel(
     return { ref, refSuffix, name, programBank, bankPresent, sampleKind };
   }
 
-  // KARMA Modules A-D, as information (format doc §6.4): each module that
-  // runs or has a GE other than 0 (Korg's default), one per line like the
-  // Timbres below. A module whose Run is off is muted -- shown dimmed.
-  function buildKarmaModules(combi) {
-    const wrap = document.createElement("div");
-    const modules = (combi.karmaModules || [])
-      .map((m, i) => ({ ...m, letter: "ABCD"[i] }))
-      .filter((m) => m.run || m.ge > 0);
-    const heading = document.createElement("div");
-    heading.className = "usage-heading";
-    heading.textContent = modules.length ? "KARMA modules:" : "KARMA modules: none set";
-    wrap.appendChild(heading);
-    if (!modules.length) return wrap;
-    const list = document.createElement("ul");
-    list.className = "usage-list timbre-list";
-    for (const m of modules) {
-      const li = document.createElement("li");
-      li.className = m.run ? "" : "timbre-inactive-ref";
-      const label = document.createElement("span");
-      label.className = "timbre-label";
-      label.textContent = `Module ${m.letter}:`;
-      li.append(label, karmaGeSpan(m.ge));
-      if (!m.run) li.append(" (not running)");
-      list.appendChild(li);
-    }
-    wrap.appendChild(list);
-    return wrap;
-  }
-
+  // This pane's Timbre references: bank/number, engine and Program name from
+  // this dataset (formatTimbreRef()), a jump to the Program when its bank is
+  // in this file. The row itself is the shared buildCombiDetailRow().
   function buildTimbreRow(combi) {
-    const tr = document.createElement("tr");
-    tr.className = "editor-row";  // reuses the shared expand-row look from pane.js/style.css
-    const td = document.createElement("td");
-    td.colSpan = 5;  // Bank, Name, Set Lists, #STL, menu -- a real <table> again
-
-    td.appendChild(buildKarmaModules(combi));
-
-    const heading = document.createElement("div");
-    heading.className = "usage-heading";
-    heading.textContent = "Timbre Program references:";
-    td.appendChild(heading);
-
-    // Off Timbres are omitted entirely rather than listed dimmed -- a
-    // 16-Timbre Combi that only really uses 2 or 3 doesn't need 13 lines to
-    // scroll past. Filtered on status only, NOT isDefault (2026-10-11, per
-    // direct request): isDefault means "Program reference is 0/0", which is
-    // also a real INT-A 000 reference -- e.g. K1_20260418.PCG's U-A 000
-    // Timbre 4 is on at Volume 118 pointing there, and used to be hidden.
-    // An Off Timbre that still holds a reference is hidden too; the Programs
-    // table's usage counts still include it (TimbreRef's doc comment in
-    // PcgFile.h). One Timbre per line (no
-    // multi-column packing -- see .timbre-list in style.css) so a long
-    // Program reference has the row's full width to wrap into instead of
-    // wrapping awkwardly inside a half-width column. `i` stays the
-    // Timbre's own ORIGINAL 1-16 slot number even with entries skipped --
-    // this must read as "which of the Combi's 16 physical Timbre slots",
-    // not a renumbered count of however many are shown.
-    const activeTimbres = combi.timbres.filter((t) => t.status !== TIMBRE_STATUS_OFF);
-    if (activeTimbres.length === 0) {
-      const none = document.createElement("div");
-      none.className = "usage-empty";
-      none.textContent = "All 16 Timbres are switched off.";
-      td.appendChild(none);
-    } else {
-      const list = document.createElement("ul");
-      list.className = "usage-list timbre-list";
-      combi.timbres.forEach((t, i) => {
-        if (t.status === TIMBRE_STATUS_OFF) return;
-        const li = document.createElement("li");
-        // Dimmed when it's on at Volume 0 -- assigned but silent.
-        li.className = isTimbreVolumeZero(t) ? "timbre-inactive-ref" : "";
-        const label = document.createElement("span");
-        label.className = "timbre-label";
-        label.textContent = `Timbre ${i + 1}:`;
-        const channel = document.createElement("span");
-        channel.className = "timbre-channel";
-        channel.textContent = formatTimbreChannel(t.midiChannel);
-        channel.title = "MIDI channel";
-        const { ref, refSuffix, name, programBank, bankPresent, sampleKind } = formatTimbreRef(t);
-        // A button, same look/behavior as the Setlist table's own Bank
-        // button (pane-setlist-editor.js) -- only when `programBank` is
-        // confirmed AND actually present in this dataset (`bankPresent`),
-        // since neither an unidentified "code N" reference nor a confirmed
-        // bank this backup simply doesn't include (see formatTimbreRef()'s
-        // doc comment) has a real Program bank/number to jump to. Reuses
-        // `onJumpToInstrument`, the exact same per-pane closure the Setlist
-        // table's Bank button already calls (pane.js's jumpToInstrument())
-        // -- always jumps within THIS pane, never the opposite one, by
-        // construction (see its own doc comment in pane.js).
-        let refSpan;
-        if (programBank !== null && bankPresent) {
-          refSpan = document.createElement("button");
-          refSpan.type = "button";
-          refSpan.className = "button is-small bank-jump-button timbre-ref";
-          refSpan.title =
-            `Show Program ${ref} in this pane's Programs view (Shift+click: show in the opposite pane ` +
-            "instead, switching its dataset to match this one; Shift+Cmd+click: same, but keep whatever " +
-            "dataset the opposite pane already has open -- e.g. jump to this same bank/number in your own " +
-            "reference dataset, useful when this Timbre's Program is unremarkable/default and there's " +
-            "nothing distinctive to match by content)";
-          refSpan.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            onJumpToInstrument({
-              isProgram: true,
-              bank: programBank,
-              number: t.number,
-              from: { kind: "instrument", isProgram: false, bank: combi.bank, number: combi.number },
-              toOpposite: ev.shiftKey,
-              keepOppositeDataset: ev.metaKey,
-            });
-          });
-        } else {
-          refSpan = document.createElement("span");
-          refSpan.className = "timbre-ref";
-        }
-        setLabelWithSampleIcon(refSpan, ref, sampleKind, refSuffix);
-        const nameSpan = document.createElement("span");
-        nameSpan.className = "timbre-name";
-        nameSpan.textContent = name;
-        li.append(label, channel, refSpan, nameSpan);
-        list.appendChild(li);
-      });
-      td.appendChild(list);
-    }
-
-    tr.appendChild(td);
-    return tr;
+    return buildCombiDetailRow(combi, 5, (t) => {  // Bank, Name, Set Lists, #STL, menu
+      const { ref, refSuffix, name, programBank, bankPresent, sampleKind } = formatTimbreRef(t);
+      const canJump = programBank !== null && bankPresent;
+      return {
+        ref,
+        refSuffix,
+        name,
+        sampleKind,
+        jumpTitle:
+          `Show Program ${ref} in this pane's Programs view (Shift+click: show in the opposite pane ` +
+          "instead, switching its dataset to match this one; Shift+Cmd+click: same, but keep whatever " +
+          "dataset the opposite pane already has open -- e.g. jump to this same bank/number in your own " +
+          "reference dataset, useful when this Timbre's Program is unremarkable/default and there's " +
+          "nothing distinctive to match by content)",
+        onJump: canJump
+          ? (ev) =>
+              onJumpToInstrument({
+                isProgram: true,
+                bank: programBank,
+                number: t.number,
+                from: { kind: "instrument", isProgram: false, bank: combi.bank, number: combi.number },
+                toOpposite: ev.shiftKey,
+                keepOppositeDataset: ev.metaKey,
+              })
+          : null,
+      };
+    });
   }
 
   // Combi table's own "Reset entry" -- clears the slot back to a blank

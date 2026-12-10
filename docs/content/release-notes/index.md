@@ -30,6 +30,10 @@ in the repo for that level of detail).
   name in the Set List data. Reading was not affected. Records are now read where the
   Kronos puts them. If you copied, moved, sorted or reset entries with an earlier version,
   check those entries on the Kronos.
+- **Cross Dataset Duplicates/Differences: HD-1 copies of the same sound now match.** An HD-1
+  Program is 3706 bytes (Korg's own size), but each slot holds 4960; the bytes after the
+  Program differ between copies and made identical sounds look like "modified twins".
+- **Fixed: table tooltips** (Cross Dataset tables) showed as a white box.
 - **Fixed: dragging a Program or Set List entry onto an empty Combi slot** in the other pane
   started a Combi copy (of whichever Combi had that bank and number). Each table now only
   accepts its own kind of row.

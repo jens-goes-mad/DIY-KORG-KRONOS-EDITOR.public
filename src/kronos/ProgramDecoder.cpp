@@ -53,17 +53,26 @@ uint64_t hashProgramRecord(const uint8_t* record, size_t recordSize) {
     return hash;
 }
 
-// Same FNV-1a as hashProgramRecord(), skipping the bytes whose value depends
-// on WHERE a Program sits rather than on the sound: bytes 2688-2689, "Drum
-// Track > Program Number/Bank" (Prog_HD-1.txt / Prog_EXi_Common.txt), a
-// REFERENCE to another Program slot, which differs whenever two instruments
-// lay their Programs out differently. Checked 2026-12-09 in the true record
-// frame (STATE.md #131), K1_20260418.PCG vs K3/INIT.PCG: of 1,713 same-name
-// pairs at different slots, 1,257 differ in exactly these two bytes and
-// nothing else. (Until then this also skipped "header bytes 0-3", which were
-// the PREVIOUS record's last 4 bytes read 4 bytes early.)
-// `ignoreName` additionally skips the 24-byte name field (bytes 0..23).
+// Same FNV-1a as hashProgramRecord(), over the bytes that describe the
+// sound -- see the header's doc comment:
+//  - bytes 2688-2689, "Drum Track > Program Number/Bank" (Prog_HD-1.txt /
+//    Prog_EXi_Common.txt), a REFERENCE to another Program slot, are left out.
+//    Checked 2026-12-09 in the true record frame (STATE.md #131),
+//    K1_20260418.PCG vs K3/INIT.PCG: of 1,713 same-name pairs at different
+//    slots, 1,257 differ in exactly these two bytes and nothing else.
+//  - an HD-1 Program is only its first 3706 bytes ("HD-1 Program Size: 3706
+//    byte", Prog_HD-1.txt; the record is 4960 for both engines). Checked
+//    2026-12-10 on a library of 1,993 HD-1 Programs from 9 real files: 1,145
+//    carry non-zero bytes past 3706, and comparing only the 3706 merges 645
+//    of them into 643 groups -- every group one name (STATE.md #136).
+// `ignoreName` additionally leaves out the 24-byte name field (bytes 0..23).
 namespace {
+constexpr size_t kHd1ProgramSize = 3706;
+
+size_t comparedProgramSize(size_t recordSize, ProgramBankType type) {
+    return type == ProgramBankType::Hd1 ? std::min(recordSize, kHd1ProgramSize) : recordSize;
+}
+
 bool isComparedProgramByte(size_t i, bool ignoreName) {
     constexpr size_t kDrumTrackRefOffset = 2688;  // 2 bytes: Program Number, Program Bank
     if (i == kDrumTrackRefOffset || i == kDrumTrackRefOffset + 1) return false;
@@ -72,9 +81,10 @@ bool isComparedProgramByte(size_t i, bool ignoreName) {
 }
 }  // namespace
 
-uint64_t hashProgramRecordForComparison(const uint8_t* record, size_t recordSize, bool ignoreName) {
+uint64_t hashProgramRecordForComparison(const uint8_t* record, size_t recordSize, ProgramBankType type, bool ignoreName) {
     uint64_t hash = 0xcbf29ce484222325ULL;
-    for (size_t i = 0; i < recordSize; ++i) {
+    const size_t size = comparedProgramSize(recordSize, type);
+    for (size_t i = 0; i < size; ++i) {
         if (!isComparedProgramByte(i, ignoreName)) continue;
         hash ^= record[i];
         hash *= 0x100000001b3ULL;
@@ -82,8 +92,10 @@ uint64_t hashProgramRecordForComparison(const uint8_t* record, size_t recordSize
     return hash;
 }
 
-bool programRecordsMatchForComparison(const uint8_t* a, const uint8_t* b, size_t recordSize, bool ignoreName) {
-    for (size_t i = 0; i < recordSize; ++i)
+bool programRecordsMatchForComparison(const uint8_t* a, const uint8_t* b, size_t recordSize, ProgramBankType type,
+                                      bool ignoreName) {
+    const size_t size = comparedProgramSize(recordSize, type);
+    for (size_t i = 0; i < size; ++i)
         if (isComparedProgramByte(i, ignoreName) && a[i] != b[i]) return false;
     return true;
 }

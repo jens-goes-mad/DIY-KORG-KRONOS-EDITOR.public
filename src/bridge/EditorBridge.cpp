@@ -1627,33 +1627,31 @@ choc::value::Value EditorBridge::applyCombiCopyRaw(int dstDatasetId, const krono
     return value;
 }
 
-choc::value::Value EditorBridge::analyzeSetlistEntryCopyRaw(int dstDatasetId,
-                                                            const kronos::PcgFile::SetlistEntrySource& src,
-                                                            int setlistIndex, int slot) {
+choc::value::Value EditorBridge::analyzeSetlistEntriesCopyRaw(
+    int dstDatasetId, const std::vector<kronos::PcgFile::SetlistEntrySource>& sources, int setlistIndex, int firstSlot) {
     auto* dstFile = fileOf(dstDatasetId);
     if (dstFile == nullptr) return makeError("Dataset " + std::to_string(dstDatasetId) + " has no file loaded");
-    const auto analysis = dstFile->analyzeSetlistEntryCopy(src, setlistIndex, slot);
+    const auto analysis = dstFile->analyzeSetlistEntriesCopy(sources, setlistIndex, firstSlot);
     auto value = combiCopyAnalysisValue(analysis.programs);
     if (!analysis.programs.ok) return value;
-    value.setMember("isCombi", analysis.isCombi);
-    value.setMember("combiFound", analysis.combiFound);
-    value.setMember("combiBank", analysis.combiBank);
-    value.setMember("combiNumber", analysis.combiNumber);
+    value.setMember("programsNeeded", choc::value::createArray(2, [&](uint32_t i) { return analysis.programsNeeded[i]; }));
+    value.setMember("programSlotsFree", choc::value::createArray(2, [&](uint32_t i) { return analysis.programSlotsFree[i]; }));
+    value.setMember("combisNeeded", analysis.combisNeeded);
+    value.setMember("combiSlotsFree", analysis.combiSlotsFree);
     return value;
 }
 
-choc::value::Value EditorBridge::applySetlistEntryCopyRaw(int dstDatasetId, const kronos::PcgFile::SetlistEntrySource& src,
-                                                          int setlistIndex, int slot,
-                                                          const choc::value::ValueView& placements) {
+choc::value::Value EditorBridge::applySetlistEntriesCopyRaw(int dstDatasetId,
+                                                            const std::vector<kronos::PcgFile::SetlistEntrySource>& sources,
+                                                            int setlistIndex, int firstSlot,
+                                                            const choc::value::ValueView& placements) {
     auto* dstFile = fileOf(dstDatasetId);
     if (dstFile == nullptr) return makeError("Dataset " + std::to_string(dstDatasetId) + " has no file loaded");
-    const auto result = dstFile->applySetlistEntryCopy(src, setlistIndex, slot, placementsFromArray(placements));
+    const auto result = dstFile->applySetlistEntriesCopy(sources, setlistIndex, firstSlot, placementsFromArray(placements));
     if (!result.ok) return makeError(result.error);
     auto value = makeOk();
-    value.setMember("isCombi", result.isCombi);
-    value.setMember("combiAdded", result.combiAdded);
-    value.setMember("bank", result.bank);
-    value.setMember("number", result.number);
+    value.setMember("copied", result.copied);
+    value.setMember("combisAdded", result.combisAdded);
     return value;
 }
 

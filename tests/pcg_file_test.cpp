@@ -3850,6 +3850,40 @@ void testSetlistEntryCopy() {
     CHECK(combiPlaced.ok && !combiPlaced.combiAdded && combiPlaced.bank == combi.bank && combiPlaced.number == combi.number);
     CHECK(!pcg.setlists()[0].songs[7].params.isProgram);
     CHECK_EQ(pcg.setlists()[0].songs[7].params.number, combi.number, "the slot plays that Combi");
+
+    // Several entries at once (analyze/applySetlistEntriesCopy()), on a fresh
+    // load: bank 0 (HD-1) has 2 empty Program slots, bank 1 (EXi) none.
+    kronos::PcgFile fresh;
+    CHECK(fresh.loadFromMemory(buildSyntheticPcgFile(), error));
+    auto programEntry = [&](const std::string& name, int id) {
+        Src e;
+        e.slotRecord = slotWithName(name, true);
+        std::vector<uint8_t> record(recordSize, 0);
+        std::copy(name.begin(), name.end(), record.begin());
+        e.program = {-1, -1, id, name, kronos::ProgramBankType::Hd1, record};
+        return e;
+    };
+    const std::vector<Src> three = {programEntry("P1", 1), programEntry("P2", 2), programEntry("P3", 3)};
+    auto tooMany = fresh.analyzeSetlistEntriesCopy(three, 0, 5);
+    CHECK(!tooMany.programs.ok);
+    CHECK(tooMany.programs.error.find("needs 3 HD-1") != std::string::npos);
+    CHECK(tooMany.programs.error.find("has 2 HD-1") != std::string::npos);
+    const auto editsBefore2 = fresh.editCount();
+    CHECK(!fresh.applySetlistEntriesCopy(three, 0, 5, {{-1, 1, 0, -1}, {-1, 2, 0, -1}, {-1, 3, 0, -1}}).ok);
+    CHECK_EQ(fresh.editCount(), editsBefore2, "doesn't fit: nothing written");
+
+    const std::vector<Src> one = {programEntry("P1", 1)};
+    CHECK(!fresh.analyzeSetlistEntriesCopy(one, 0, 0).programs.ok);  // slot 0 in use
+    const std::vector<Src> shared = {programEntry("S1", 9), programEntry("S1", 9)};
+    auto fits = fresh.analyzeSetlistEntriesCopy(shared, 0, 5);
+    CHECK(fits.programs.ok);
+    CHECK_EQ(fits.programs.unresolved.size(), size_t{1}, "a Program two entries share is listed once");
+    CHECK_EQ(fits.programsNeeded[0], 1, "needs one HD-1 slot");
+    auto both = fresh.applySetlistEntriesCopy(shared, 0, 5, {{-1, 9, 0, -1}});
+    CHECK(both.ok && both.copied == 2);
+    const bool sameProgram = fresh.setlists()[0].songs[5].params.number == 3 && fresh.setlists()[0].songs[6].params.number == 3;
+    CHECK(sameProgram);  // both slots play the one placed Program
+    CHECK(fresh.decodeProgram(0, 4)->name != "S1");  // placed once
 }
 
 
@@ -4065,9 +4099,9 @@ void testFindProgramDifferencesAcrossFiles() {
         dt[2688] = 0x33; dt[2689] = 0x44;                  // Drum Track Program ref
         for (size_t i = 0; i < 24; ++i) nm[i] = 9;         // name field only
         body[3000] = 1;                                    // genuine content
-        tail[4959] = 1;                                    // the record's last byte (STATE #131)
+        tail[4959] = 1;                                    // the record's last byte (STATE #131) -- counts for EXi
         auto h = [](const std::vector<uint8_t>& r, bool ignoreName) {
-            return kronos::hashProgramRecordForComparison(r.data(), r.size(), ignoreName);
+            return kronos::hashProgramRecordForComparison(r.data(), r.size(), kronos::ProgramBankType::Exi, ignoreName);
         };
         CHECK_EQ(h(a, false), h(dt, false), "Drum Track reference doesn't affect the comparison hash");
         CHECK(h(a, false) != h(nm, false));
@@ -4079,17 +4113,30 @@ void testFindProgramDifferencesAcrossFiles() {
 
         // The byte check behind a hash match leaves out exactly the same bytes.
         auto m = [&a](const std::vector<uint8_t>& r, bool ignoreName) {
-            return kronos::programRecordsMatchForComparison(a.data(), r.data(), r.size(), ignoreName);
+            return kronos::programRecordsMatchForComparison(a.data(), r.data(), r.size(), kronos::ProgramBankType::Exi, ignoreName);
         };
         CHECK(m(dt, false));
         CHECK(!m(nm, false) && m(nm, true));
         CHECK(!m(body, false) && !m(body, true));
         CHECK(!m(tail, false));
+
+        // An HD-1 Program is its first 3706 bytes: a difference past them
+        // doesn't count for HD-1, still does for EXi (4960) (STATE #136).
+        std::vector<uint8_t> past(4960, 7);
+        past[3912] = 0x40;
+        CHECK_EQ(kronos::hashProgramRecordForComparison(a.data(), a.size(), kronos::ProgramBankType::Hd1, false),
+                 kronos::hashProgramRecordForComparison(past.data(), past.size(), kronos::ProgramBankType::Hd1, false),
+                 "HD-1: bytes past 3706 don't count");
+        CHECK(kronos::programRecordsMatchForComparison(a.data(), past.data(), past.size(), kronos::ProgramBankType::Hd1, false));
+        CHECK(!kronos::programRecordsMatchForComparison(a.data(), past.data(), past.size(), kronos::ProgramBankType::Exi, false));
+        std::vector<uint8_t> within(4960, 7);
+        within[3705] = 1;
+        CHECK(!kronos::programRecordsMatchForComparison(a.data(), within.data(), within.size(), kronos::ProgramBankType::Hd1, false));
     }
     // A short (32-byte) record must not read past its end.
     {
         std::vector<uint8_t> tiny(32, 1);
-        (void)kronos::hashProgramRecordForComparison(tiny.data(), tiny.size(), true);
+        (void)kronos::hashProgramRecordForComparison(tiny.data(), tiny.size(), kronos::ProgramBankType::Hd1, true);
     }
 
     // Baseline + self-compare: nothing differs.

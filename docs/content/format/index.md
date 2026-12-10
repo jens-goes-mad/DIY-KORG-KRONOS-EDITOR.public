@@ -914,12 +914,16 @@ those bytes (and, on request, without the 24-byte name field) -- used by the cro
 [Duplicates and Differences](/guide/cross-dataset) searches. The in-file features (duplicate
 detection, resolve) keep using the byte-exact `contentHash`.
 
-**Not yet explained:** other bytes still differ between many same-named Programs -- e.g. a
-recurring rotating bit pattern (`40 20 10 08 04 02 81`) in otherwise unused regions, and a
-block around offsets 3912-3945 in 299 of the pairs above -- so identical-*sounding*
-Programs saved from different instrument states are often not byte-identical, and a
-"Modified twin" in the Differences search can mean a tiny (even garbage-byte) difference.
-These are not masked: without a decoded reason, hiding them would be a guess.
+**An HD-1 Program is 3706 bytes -- CONFIRMED 2026-12-10.** Korg's `Prog_HD-1.txt` gives "HD-1
+Program Size: 3706 byte" (its table ends at offset 3705); the file's record is 4960 bytes for
+both engines, and an HD-1 record's bytes from 3706 on are leftovers that differ between copies
+of the same sound -- the block around 3912-3945 in 299 of the pairs above lies there. On a
+library of 1,993 HD-1 Programs from 9 real files, 1,145 carry non-zero bytes past 3706, and
+comparing only the first 3706 merges 645 of them into 643 groups, every group of one name. So
+`hashProgramRecordForComparison()` compares an HD-1 Program over its 3706 bytes (an EXi
+Program over all 4960). **Still not explained:** other differences between same-named Programs,
+e.g. a recurring rotating bit pattern (`40 20 10 08 04 02 81`) in otherwise unused regions
+inside the 3706 -- not masked, without a decoded reason hiding them would be a guess.
 
 ### 5.8 HD-1 multisample references -- which sample bank a Program plays, CONFIRMED 2026-09-28
 

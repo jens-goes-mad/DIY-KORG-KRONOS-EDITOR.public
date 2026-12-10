@@ -1334,11 +1334,12 @@ std::vector<PcgFile::CrossFileDuplicateGroup> PcgFile::findDuplicateProgramsAcro
                 continue;
             }
             // Location-independent hash, NOT program.contentHash: the same
-            // sound in another file/slot differs in header bytes and the
-            // Drum Track Program reference (see hashProgramRecordForComparison()).
+            // sound in another file/slot differs in the Drum Track Program
+            // reference and, for HD-1, past byte 3706 (see
+            // hashProgramRecordForComparison()).
             auto bytes = file->programRecordBytes(program.bank, program.number);
             if (!bytes) continue;
-            byHash[hashProgramRecordForComparison(bytes->data(), bytes->size(), /*ignoreName=*/false)].push_back(
+            byHash[hashProgramRecordForComparison(bytes->data(), bytes->size(), program.bankType, /*ignoreName=*/false)].push_back(
                 {fileIndex, program.bank, program.number, program.name, program.bankType});
         }
     }
@@ -1430,8 +1431,8 @@ std::vector<PcgFile::ProgramDifference> PcgFile::findProgramDifferencesAcrossFil
             auto bytes = file.programRecordBytes(p.bank, p.number);
             if (!bytes) continue;
             entries.push_back({p.bank, p.number, p.name,
-                               hashProgramRecordForComparison(bytes->data(), bytes->size(), /*ignoreName=*/false),
-                               hashProgramRecordForComparison(bytes->data(), bytes->size(), /*ignoreName=*/true), p.bankType});
+                               hashProgramRecordForComparison(bytes->data(), bytes->size(), p.bankType, /*ignoreName=*/false),
+                               hashProgramRecordForComparison(bytes->data(), bytes->size(), p.bankType, /*ignoreName=*/true), p.bankType});
         }
         std::sort(entries.begin(), entries.end(), [](const DiffEntry& x, const DiffEntry& y) {
             return x.bank != y.bank ? x.bank < y.bank : x.number < y.number;
@@ -2311,6 +2312,111 @@ PcgFile::SetlistEntryCopyResult PcgFile::applySetlistEntryCopy(const SetlistEntr
     if (!putSongRecordBytes(setlistIndex, slot, bytes) || !putNameRecordBytes(setlistIndex, slot, name)) {
         result.error = "Couldn't write the Set List slot";
         return result;
+    }
+    result.ok = true;
+    return result;
+}
+
+PcgFile::SetlistEntriesAnalysis PcgFile::analyzeSetlistEntriesCopy(const std::vector<SetlistEntrySource>& sources,
+                                                                    int setlistIndex, int firstSlot) const {
+    SetlistEntriesAnalysis result;
+    auto& programs = result.programs;
+    if (sources.empty()) {
+        programs.error = "Nothing to copy";
+        return result;
+    }
+    if (setlistIndex < 0 || setlistIndex >= static_cast<int>(setlists_.size())) {
+        programs.error = "No such Set List";
+        return result;
+    }
+    const auto& songs = setlists_[static_cast<size_t>(setlistIndex)].songs;
+    const int count = static_cast<int>(sources.size());
+    if (firstSlot < 0 || firstSlot + count > static_cast<int>(songs.size())) {
+        programs.error = "Not enough slots: " + std::to_string(count) + " entries from slot " + std::to_string(firstSlot) +
+                         " run past the Set List's end.";
+        return result;
+    }
+    for (int i = 0; i < count; ++i) {
+        if (!looksLikeEmptySetlistName(songs[static_cast<size_t>(firstSlot + i)].name)) {
+            programs.error = std::to_string(count) + " entries need " + std::to_string(count) +
+                             " empty slots in a row, but slot " + std::to_string(firstSlot + i) +
+                             " is in use -- reset it, or drop further down.";
+            return result;
+        }
+    }
+
+    // Each entry on its own, then merged: every dependency, each source
+    // Program once in `unresolved`, each distinct Combi to copy in once.
+    std::vector<const CombiCopySource*> newCombis;
+    auto sameCombi = [](const CombiCopySource& a, const CombiCopySource& b) {
+        if (a.combiRecord != b.combiRecord || a.programs.size() != b.programs.size()) return false;
+        for (size_t k = 0; k < a.programs.size(); ++k)
+            if (a.programs[k].srcBank != b.programs[k].srcBank || a.programs[k].srcNumber != b.programs[k].srcNumber) return false;
+        return true;
+    };
+    for (int i = 0; i < count; ++i) {
+        const auto& src = sources[static_cast<size_t>(i)];
+        const auto one = analyzeSetlistEntryCopy(src, setlistIndex, firstSlot + i);
+        if (!one.programs.ok) {
+            programs.error = one.programs.error;
+            return result;
+        }
+        programs.dependencies.insert(programs.dependencies.end(), one.programs.dependencies.begin(),
+                                     one.programs.dependencies.end());
+        programs.unmappableTimbres.insert(programs.unmappableTimbres.end(), one.programs.unmappableTimbres.begin(),
+                                          one.programs.unmappableTimbres.end());
+        for (const auto& u : one.programs.unresolved) {
+            const bool seen = std::any_of(programs.unresolved.begin(), programs.unresolved.end(), [&](const UnresolvedProgram& x) {
+                return x.srcBank == u.srcBank && x.srcNumber == u.srcNumber;
+            });
+            if (!seen) programs.unresolved.push_back(u);
+        }
+        if (src.isCombi && !one.combiFound &&
+            std::none_of(newCombis.begin(), newCombis.end(), [&](const CombiCopySource* c) { return sameCombi(*c, src.combi); }))
+            newCombis.push_back(&src.combi);
+    }
+
+    // Capacity, up front.
+    for (const auto& u : programs.unresolved) ++result.programsNeeded[u.bankType == ProgramBankType::Exi ? 1 : 0];
+    for (const auto& p : programs_) {
+        if (!looksLikeEmptyProgramName(p.name)) continue;
+        const auto type = programBankTypeAt(p.bank);
+        if (type) ++result.programSlotsFree[*type == ProgramBankType::Exi ? 1 : 0];
+    }
+    result.combisNeeded = static_cast<int>(newCombis.size());
+    for (const auto& c : combis_)
+        if (looksLikeEmptyCombiName(c.name)) ++result.combiSlotsFree;
+    if (result.programsNeeded[0] > result.programSlotsFree[0] || result.programsNeeded[1] > result.programSlotsFree[1] ||
+        result.combisNeeded > result.combiSlotsFree) {
+        programs.error = "Doesn't fit: needs " + std::to_string(result.programsNeeded[0]) + " HD-1 + " +
+                         std::to_string(result.programsNeeded[1]) + " EXi Program slots and " +
+                         std::to_string(result.combisNeeded) + " Combi slots; this file has " +
+                         std::to_string(result.programSlotsFree[0]) + " HD-1 + " + std::to_string(result.programSlotsFree[1]) +
+                         " EXi and " + std::to_string(result.combiSlotsFree) + " Combi slots free.";
+        return result;
+    }
+    programs.ok = true;
+    return result;
+}
+
+PcgFile::SetlistEntriesCopyResult PcgFile::applySetlistEntriesCopy(const std::vector<SetlistEntrySource>& sources,
+                                                                    int setlistIndex, int firstSlot,
+                                                                    const std::vector<ProgramPlacement>& placements) {
+    SetlistEntriesCopyResult result;
+    const auto analysis = analyzeSetlistEntriesCopy(sources, setlistIndex, firstSlot);
+    if (!analysis.programs.ok) {
+        result.error = analysis.programs.error;
+        return result;
+    }
+    for (size_t i = 0; i < sources.size(); ++i) {
+        const auto one = applySetlistEntryCopy(sources[i], setlistIndex, firstSlot + static_cast<int>(i), placements);
+        if (!one.ok) {
+            result.error = "Stopped after " + std::to_string(result.copied) + " of " + std::to_string(sources.size()) +
+                           " entries: " + one.error;
+            return result;
+        }
+        ++result.copied;
+        if (one.combiAdded) ++result.combisAdded;
     }
     result.ok = true;
     return result;

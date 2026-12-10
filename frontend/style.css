@@ -1074,7 +1074,10 @@ td.has-comment {
   overflow-x: hidden;  /* same reasoning as .entries-scroll above -- no horizontal scrollbar, ever */
   border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 8px;
+  /* No top padding: the sticky table header (top: 0) sits at the scroll
+     area's top edge -- with padding there, scrolled rows showed in the gap
+     above it. */
+  padding: 0 8px 8px;
 }
 
 .usage-heading {
@@ -1887,6 +1890,15 @@ td.has-comment {
 .cross-dataset-hint > .usage-note {
   margin-top: 4px;
 }
+/* Tabulator's cell tooltips are a popup appended to <body>, outside any
+   .cross-dataset-tabulator host -- its own CSS paints them white. */
+.tabulator-popup-container.tabulator-tooltip {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
 .cross-dataset-tabulator .tabulator {
   background: transparent;
   border: 1px solid var(--border);

@@ -69,21 +69,26 @@ ProgramFields decodeProgramFields(const uint8_t* record, size_t recordSize, int 
 uint64_t hashProgramRecord(const uint8_t* record, size_t recordSize);
 
 // Location-independent comparison hash for CROSS-FILE Program comparisons
-// (PcgFile::findDuplicateProgramsAcrossFiles(), findProgramDifferencesAcrossFiles()):
-// like hashProgramRecord() but skips the Drum Track Program Number/Bank
-// reference (bytes 2688-2689), which changes with a
-// Program's slot / the saving instrument rather than with the sound -- so the
-// same sound at a different slot or in another instrument's backup hashes
-// identically. `ignoreName` also skips the name field (same sound, different
-// name). Not a replacement for hashProgramRecord(): in-file features keep
-// using ProgramInfo::contentHash (byte-exact).
-uint64_t hashProgramRecordForComparison(const uint8_t* record, size_t recordSize, bool ignoreName);
+// (PcgFile::findDuplicateProgramsAcrossFiles(), findProgramDifferencesAcrossFiles(),
+// the private library's de-duplication): like hashProgramRecord() but over
+// what describes the sound only -- the Drum Track Program Number/Bank
+// reference (bytes 2688-2689, changes with the Program's slot / the saving
+// instrument) is left out, and an HD-1 Program counts only its first 3706
+// bytes (Korg's HD-1 Program size; the 4960-byte record's rest holds
+// leftovers that differ between copies of the same sound). So the same
+// sound at a different slot or in another instrument's backup hashes
+// identically. `type` is the Program's engine (its bank's). `ignoreName`
+// also leaves out the name field (same sound, different name). Not a
+// replacement for hashProgramRecord(): in-file features keep using
+// ProgramInfo::contentHash (byte-exact).
+uint64_t hashProgramRecordForComparison(const uint8_t* record, size_t recordSize, ProgramBankType type, bool ignoreName);
 
 // The byte-exact check behind a hashProgramRecordForComparison() match: true
 // when two same-sized records agree on every byte that hash looks at (the
 // same bytes left out). Confirms a 64-bit hash match before treating two
 // records as one (the private library's import).
-bool programRecordsMatchForComparison(const uint8_t* a, const uint8_t* b, size_t recordSize, bool ignoreName);
+bool programRecordsMatchForComparison(const uint8_t* a, const uint8_t* b, size_t recordSize, ProgramBankType type,
+                                      bool ignoreName);
 
 // What a 16-byte multisample bank UUID refers to, per Korg's own
 // KRONOS_MIDI_SysEx.txt ("Stereo flag in UUID", "Reserved invalid IDs",

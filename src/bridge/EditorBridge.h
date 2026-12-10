@@ -570,6 +570,13 @@ public:
     std::string placeProgramRecordRaw(int datasetId, int bank, int number, const std::vector<uint8_t>& record,
                                       kronos::ProgramBankType type);
 
+    // A decoded Combi in the JS shape listCombis() rows have (name, timbres
+    // with number/rawBankCode/bankName/programBank/isDefault/status/volume/
+    // midiChannel, karmaModules) -- public so an add-on showing Combis of its
+    // own (the private library) hands the shared Combi detail row
+    // (pane-combi-editor.js's buildCombiDetailRow()) the same data.
+    static choc::value::Value combiToValue(const kronos::CombiInfo& combi);
+
     // NOT bound to JS: analyzeCombiCrossDatasetCopy()/applyCombiCrossDatasetCopy()
     // for a Combi that comes from outside any open dataset (an optional
     // add-on's own store), described by a PcgFile::CombiCopySource. Same
@@ -580,15 +587,18 @@ public:
     choc::value::Value applyCombiCopyRaw(int dstDatasetId, const kronos::PcgFile::CombiCopySource& src, int dstBank,
                                          int dstNumber, const choc::value::ValueView& placements);
 
-    // NOT bound to JS: PcgFile::analyzeSetlistEntryCopy()/applySetlistEntryCopy()
-    // for a Set List entry from outside any open dataset. The analysis has
-    // analyzeCombiCrossDatasetCopy()'s JS shape plus {isCombi, combiFound,
-    // combiBank, combiNumber}; apply returns {ok, isCombi, combiAdded, bank,
-    // number} -- what the slot now plays.
-    choc::value::Value analyzeSetlistEntryCopyRaw(int dstDatasetId, const kronos::PcgFile::SetlistEntrySource& src,
-                                                  int setlistIndex, int slot);
-    choc::value::Value applySetlistEntryCopyRaw(int dstDatasetId, const kronos::PcgFile::SetlistEntrySource& src,
-                                                int setlistIndex, int slot, const choc::value::ValueView& placements);
+    // NOT bound to JS: PcgFile::analyzeSetlistEntriesCopy()/applySetlistEntriesCopy()
+    // for Set List entries from outside any open dataset, into consecutive
+    // slots from `firstSlot` (one entry = a list of one). The analysis has
+    // analyzeCombiCrossDatasetCopy()'s JS shape plus the capacity numbers
+    // {programsNeeded: [HD-1, EXi], programSlotsFree: [..], combisNeeded,
+    // combiSlotsFree}; apply returns {ok, copied, combisAdded}.
+    choc::value::Value analyzeSetlistEntriesCopyRaw(int dstDatasetId,
+                                                    const std::vector<kronos::PcgFile::SetlistEntrySource>& sources,
+                                                    int setlistIndex, int firstSlot);
+    choc::value::Value applySetlistEntriesCopyRaw(int dstDatasetId,
+                                                  const std::vector<kronos::PcgFile::SetlistEntrySource>& sources,
+                                                  int setlistIndex, int firstSlot, const choc::value::ValueView& placements);
 
     // Same "direct C++ caller" reasoning as the Raw pair above -- main.cpp's
     // own quit-confirmation guard (2026-08-26, see STATE.md) needs to ask
@@ -637,5 +647,4 @@ private:
     static choc::value::Value makeError(const std::string& error);
     static choc::value::Value songToValue(const kronos::Song& song);
     static choc::value::Value programToValue(const kronos::ProgramInfo& program);
-    static choc::value::Value combiToValue(const kronos::CombiInfo& combi);
 };

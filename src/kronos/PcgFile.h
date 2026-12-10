@@ -1265,6 +1265,36 @@ public:
     SetlistEntryCopyResult applySetlistEntryCopy(const SetlistEntrySource& src, int setlistIndex, int slot,
                                                  const std::vector<ProgramPlacement>& placements);
 
+    // Several entries into consecutive slots (firstSlot, firstSlot + 1, ...),
+    // all of which must be empty. One Program list for all of them (each
+    // source Program once), and a capacity check up front: the missing
+    // Programs per engine against this file's empty Program slots of that
+    // engine, the Combis to copy in against its empty Combi slots -- `ok` is
+    // false with a message saying both when it doesn't fit.
+    struct SetlistEntriesAnalysis {
+        CombiCrossDatasetAnalysis programs;
+        int programsNeeded[2] = {0, 0};  // [HD-1, EXi]
+        int programSlotsFree[2] = {0, 0};
+        int combisNeeded = 0;
+        int combiSlotsFree = 0;
+    };
+    SetlistEntriesAnalysis analyzeSetlistEntriesCopy(const std::vector<SetlistEntrySource>& sources, int setlistIndex,
+                                                     int firstSlot) const;
+
+    struct SetlistEntriesCopyResult {
+        bool ok = false;
+        std::string error;
+        int copied = 0;       // entries written (all of them when ok)
+        int combisAdded = 0;
+    };
+    // Re-checks the analysis (refused, nothing written, if it doesn't fit),
+    // then writes the entries in order with applySetlistEntryCopy() -- a
+    // Program or Combi brought for one entry is found again for the next.
+    // Should one fail anyway, the ones before it stay written and `error`
+    // says how far it got.
+    SetlistEntriesCopyResult applySetlistEntriesCopy(const std::vector<SetlistEntrySource>& sources, int setlistIndex,
+                                                     int firstSlot, const std::vector<ProgramPlacement>& placements);
+
     // Raw 542-byte SBK1 record for one Set List slot, straight from the
     // retained file bytes -- the same two-tier data-flow idea as
     // decodeProgram()/decodeCombi(), applied to Set List slots: a detail
