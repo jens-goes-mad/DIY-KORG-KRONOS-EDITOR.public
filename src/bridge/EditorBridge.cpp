@@ -896,10 +896,14 @@ choc::value::Value EditorBridge::getProgramUsage(const choc::value::ValueView& a
 // pane-program-editor.js names ROM/EXs multisamples itself. oscillatorMode -1 (no
 // zones) for an EXi Program, whose record holds other data there.
 choc::value::Value EditorBridge::programSamplesToValue(const kronos::PcgFile& file, int bank, int number) {
+    const auto bytes = file.programRecordBytes(bank, number);
+    const auto bankType = file.programBankTypeAt(bank);
+    return programSamplesToValue(bytes && bankType ? &*bytes : nullptr, bankType.value_or(kronos::ProgramBankType::Hd1));
+}
+
+choc::value::Value EditorBridge::programSamplesToValue(const std::vector<uint8_t>* bytes, kronos::ProgramBankType bankType) {
     auto v = choc::value::createObject("ProgramSamples");
     kronos::Hd1Multisamples played;
-    const auto bankType = file.programBankTypeAt(bank);
-    const auto bytes = file.programRecordBytes(bank, number);
     if (bankType == kronos::ProgramBankType::Hd1 && bytes) played = kronos::hd1PlayedMultisamples(bytes->data(), bytes->size());
     v.setMember("oscillatorMode", played.oscillatorMode);
     auto zones = choc::value::createEmptyArray();

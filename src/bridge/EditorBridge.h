@@ -502,6 +502,9 @@ public:
 
     // getProgramUsage()'s "samples" member -- see its doc comment in EditorBridge.cpp.
     static choc::value::Value programSamplesToValue(const kronos::PcgFile& file, int bank, int number);
+    // The same from a record's own bytes -- for a Program outside any open
+    // dataset (an add-on's, e.g. the private library's stored records).
+    static choc::value::Value programSamplesToValue(const std::vector<uint8_t>* record, kronos::ProgramBankType bankType);
 
     // NOT bound to JS -- this is a native-side-only hook, called by main.cpp
     // once per open window, so every window's own frontend can learn when

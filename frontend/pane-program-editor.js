@@ -54,6 +54,52 @@ function buildUsageList(heading, emptyText, items) {
   return wrap;
 }
 
+// The multisamples an HD-1 Program's zones play, as information (format
+// doc §5.8; names from multisample-names.js). Nothing for an EXi Program
+// (oscillatorMode -1: its record holds other data there); Drums modes play
+// Drum Kits, which aren't decoded. Shared like buildUsageList() above
+// (the private library's Program row shows its stored records' samples).
+const OSCILLATOR_MODE_NAMES = { 0: "Single", 1: "Double", 2: "Drums", 5: "Double Drums" };
+function buildSampleList(samples) {
+  const wrap = document.createElement("div");
+  if (samples.oscillatorMode < 0) return wrap;
+  const mode = OSCILLATOR_MODE_NAMES[samples.oscillatorMode] || `mode ${samples.oscillatorMode}`;
+  const heading = document.createElement("div");
+  heading.className = "usage-heading";
+  wrap.appendChild(heading);
+  if (samples.zones.length === 0) {
+    heading.textContent =
+      samples.oscillatorMode === 2 || samples.oscillatorMode === 5
+        ? `Samples (${mode}): plays Drum Kits -- not decoded yet`
+        : `Samples (${mode}): none`;
+    return wrap;
+  }
+  heading.textContent = `Samples (${mode}):`;
+  const list = document.createElement("ul");
+  list.className = "usage-list timbre-list";
+  for (const z of samples.zones) {
+    const li = document.createElement("li");
+    const label = document.createElement("span");
+    label.className = "timbre-label sample-zone-label";
+    label.textContent = `OSC${z.oscillator + 1} Zone ${z.zone + 1}:`;
+    const { text, title, status } = formatPlayedMultisample(z);
+    const ref = document.createElement("span");
+    ref.textContent = text;
+    if (title) ref.title = title;
+    li.append(label, ref);
+    if (status) {
+      const mark = document.createElement("span");
+      mark.className = `sample-bank-status is-${status}`;
+      mark.textContent = status;
+      mark.title = SAMPLE_BANK_STATUS_TITLES[status];
+      li.append(mark);
+    }
+    list.appendChild(li);
+  }
+  wrap.appendChild(list);
+  return wrap;
+}
+
 // Programs table: filter/search + per-bank filter buttons (elements.
 // bankFilterRow/selectControlRow -- the shared coordinator in pane.js owns
 // their surrounding DOM/show-hide, this just renders INTO them), one row per
@@ -207,50 +253,6 @@ function createProgramsPanel(
   // list item. Set List jumps go through onJumpToSetlist (switches this pane
   // to its Setlist category, selects that Set List, opens+scrolls to that
   // slot); Combi jumps reuse the existing onJumpToInstrument (isProgram: false).
-  // The multisamples an HD-1 Program's zones play, as information (format
-  // doc §5.8; names from multisample-names.js). Nothing for an EXi Program
-  // (oscillatorMode -1: its record holds other data there); Drums modes play
-  // Drum Kits, which aren't decoded.
-  const OSCILLATOR_MODE_NAMES = { 0: "Single", 1: "Double", 2: "Drums", 5: "Double Drums" };
-  function buildSampleList(samples) {
-    const wrap = document.createElement("div");
-    if (samples.oscillatorMode < 0) return wrap;
-    const mode = OSCILLATOR_MODE_NAMES[samples.oscillatorMode] || `mode ${samples.oscillatorMode}`;
-    const heading = document.createElement("div");
-    heading.className = "usage-heading";
-    wrap.appendChild(heading);
-    if (samples.zones.length === 0) {
-      heading.textContent =
-        samples.oscillatorMode === 2 || samples.oscillatorMode === 5
-          ? `Samples (${mode}): plays Drum Kits -- not decoded yet`
-          : `Samples (${mode}): none`;
-      return wrap;
-    }
-    heading.textContent = `Samples (${mode}):`;
-    const list = document.createElement("ul");
-    list.className = "usage-list timbre-list";
-    for (const z of samples.zones) {
-      const li = document.createElement("li");
-      const label = document.createElement("span");
-      label.className = "timbre-label sample-zone-label";
-      label.textContent = `OSC${z.oscillator + 1} Zone ${z.zone + 1}:`;
-      const { text, title, status } = formatPlayedMultisample(z);
-      const ref = document.createElement("span");
-      ref.textContent = text;
-      if (title) ref.title = title;
-      li.append(label, ref);
-      if (status) {
-        const mark = document.createElement("span");
-        mark.className = `sample-bank-status is-${status}`;
-        mark.textContent = status;
-        mark.title = SAMPLE_BANK_STATUS_TITLES[status];
-        li.append(mark);
-      }
-      list.appendChild(li);
-    }
-    wrap.appendChild(list);
-    return wrap;
-  }
 
   function buildUsageRow(program) {
     const tr = document.createElement("tr");
