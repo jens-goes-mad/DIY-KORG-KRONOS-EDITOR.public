@@ -3,6 +3,7 @@
 #include "KarmaDecoder.h"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace kronos {
 
@@ -115,6 +116,14 @@ MultisampleBankKind classifyMultisampleBankUuid(const uint8_t* uuid16) {
 }
 
 // See the header's doc comment for where every offset/value comes from.
+std::string formatSampleBankUuid(const uint8_t* u, bool asBankId) {
+    char text[37];
+    std::snprintf(text, sizeof text, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", u[0], u[1], u[2],
+                  u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14],
+                  asBankId ? (u[15] & 0xfe) : u[15]);
+    return text;
+}
+
 Hd1Multisamples hd1PlayedMultisamples(const uint8_t* record, size_t recordSize) {
     constexpr size_t kOscillatorModeOffset = 2558;
     constexpr size_t kZoneOffsets[2] = {2774, 3240};  // OSC1, OSC2

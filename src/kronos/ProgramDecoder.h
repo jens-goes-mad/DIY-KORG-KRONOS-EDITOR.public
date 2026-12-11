@@ -161,6 +161,11 @@ struct Hd1Multisamples {
 };
 Hd1Multisamples hd1PlayedMultisamples(const uint8_t* record, size_t recordSize);
 
+// A zone's bank UUID as text, "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" (lower
+// case). `asBankId`: byte 15 bit 0 (the stereo flag, see above) cleared --
+// the ID as the bank's .KSC writes it (`#uuid:`).
+std::string formatSampleBankUuid(const uint8_t* uuid16, bool asBankId);
+
 // The one place a ProgramInfo (PcgFile.h) is built from a record's bytes --
 // decodeProgramFields() + hashProgramRecord() + hd1PlayedSampleSources()
 // (HD-1 banks only, see its doc comment). Used by PcgFile's load pass,

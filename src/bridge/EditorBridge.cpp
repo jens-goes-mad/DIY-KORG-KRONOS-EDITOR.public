@@ -921,11 +921,7 @@ choc::value::Value EditorBridge::programSamplesToValue(const std::vector<uint8_t
         }
         z.setMember("kind", std::string(kind));
         z.setMember("legacyBank", ms.legacyBank);
-        char uuid[37];
-        const uint8_t* u = ms.uuid;
-        std::snprintf(uuid, sizeof uuid, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", u[0], u[1],
-                      u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]);
-        z.setMember("uuid", std::string(uuid));
+        z.setMember("uuid", kronos::formatSampleBankUuid(ms.uuid, /*asBankId=*/false));
         z.setMember("stereo", ms.stereo);
         z.setMember("msNumber", ms.msNumber);
         zones.addArrayElement(z);
