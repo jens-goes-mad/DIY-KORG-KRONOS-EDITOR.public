@@ -34,19 +34,6 @@ export function check(label, actual, expected) {
   }
 }
 
-// A behaviour the bridge has today but should not (RFC step 2, strict
-// arguments): asserted as-is, so changing it is a deliberate edit of this
-// line, never a silent drift. Prints "GAP", which is not a failure.
-export function gap(label, actual, expected) {
-  const pass = JSON.stringify(actual) === JSON.stringify(expected);
-  if (!pass) {
-    failures++;
-    console.error(`FAIL -- GAP changed: ${label} (got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}) -- if step 2 fixed it, turn this gap() into a check() for the refusal`);
-  } else {
-    console.log(`GAP  -- ${label}`);
-  }
-}
-
 // Settles a bridge call: its value, or {rejected: true} -- the real WebView
 // rejects with no reason, so there is nothing more to report.
 export async function settle(promise) {

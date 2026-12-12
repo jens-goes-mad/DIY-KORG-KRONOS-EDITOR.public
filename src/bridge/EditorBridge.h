@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -620,6 +621,23 @@ public:
     // right after. Not for interactive use (unsaved edits are not checked).
     void closeAllDatasets();
 
+    // Strict JS arguments (2026-12-12, RFC step 2, see STATE.md): every bound
+    // method reads its arguments through the readers in EditorBridge.cpp,
+    // which accept a missing argument or null (JS undefined/NaN arrive as
+    // null) as "not given" -- the method's own fallback, as before -- but
+    // throw this for a present value of the wrong type: a string, boolean or
+    // fraction where an integer belongs, a number out of int range, a byte
+    // outside 0..255, a non-array where a list belongs. Before, those were
+    // silently coerced ("3" -> 3, 2.9 -> 2, byte 300 -> 44) and could act on
+    // a real slot. bindEditorBridgeFunctions() (EditorBridgeBindings.h)
+    // turns it -- and any other exception -- into {ok:false, error}.
+    struct ArgumentError : std::runtime_error {
+        using std::runtime_error::runtime_error;
+    };
+
+    // {ok:false, error} -- the one error shape every bound method returns.
+    static choc::value::Value makeError(const std::string& error);
+
 private:
     static choc::value::Value combiCopyAnalysisValue(const kronos::PcgFile::CombiCrossDatasetAnalysis& analysis);
     struct Dataset {
@@ -647,7 +665,6 @@ private:
 
     static choc::value::Value makeOk();
     static choc::value::Value makeCancelled();  // user closed the dialog without choosing a file -- not an error
-    static choc::value::Value makeError(const std::string& error);
     static choc::value::Value songToValue(const kronos::Song& song);
     static choc::value::Value programToValue(const kronos::ProgramInfo& program);
 };

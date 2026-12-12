@@ -3060,6 +3060,38 @@ by which repo the eventual work would actually land in. Created 2026-09-22.
   not changed, for the owner; (3) CHOC's QuickJS has no BigInt. Not yet:
   mock_bridge.js drift check against these real shapes; the app was BUILT
   with the templated bindings but not launched.
+  **Step 2 BUILT 2026-12-12 (strict bridge arguments):** the readers in
+  EditorBridge.cpp (intArg/boolArg/stringArg/bytesArg/intArrayArg/
+  targetsArg/placements) keep "missing or null = not given -> fallback"
+  (JS undefined/NaN arrive as null; optional args rely on it) but throw
+  `EditorBridge::ArgumentError` for a present value of the wrong type/range:
+  integers must be integral numbers in int range (no "3", true, 2.9, 2**32),
+  flags real booleans, strings strings, bytes integers 0..255 (null inside
+  a byte array is refused too), list arguments real arrays, and
+  {bank, number}/{srcBank, srcNumber, dstBank} members REQUIRED (they
+  defaulted to 0). A guard in bindEditorBridgeFunctions()
+  (EditorBridgeBindings.h, GuardedBinder -- the 50 bind lines unchanged)
+  turns ArgumentError and any other exception into {ok:false, error:
+  "<function>: argument N: expected ..., got ..."}, never CHOC's
+  message-less reject; applyCombiCopyRaw()/applySetlistEntriesCopyRaw()
+  (private-module callers, outside the guard) catch it themselves. Real
+  hazards closed, each measured before: copySetlistEntries with a non-array
+  slots argument copied ALL 128 slots; a resolve target/placement missing
+  its number/bank meant slot/bank 0; string bank/number reached real slots
+  for writes. Audit first (why 3 came before 2): all 116 frontend call
+  sites pass clean types -- dataset ids from bridge results or
+  Number(select.value) (pane.js, cross-dataset panel), bank/number/slot from
+  bridge results, drag payloads JSON round-trip numbers, the Combi copy
+  dropdown parseInt()s, flags are literal booleans; the private frontend
+  calls none of these by name, the private C++ only the native Raw methods.
+  arguments.bridge.test.js now has 47 checks (every former gap() is a
+  refusal check with its exact message, plus slots/targets/placements
+  cases and "nothing touched, still clean"); gap() removed from the kit.
+  Full ctest 229/229. NOT done: the app wasn't launched (the screenshot
+  scenes would exercise the real UI end to end, but they rewrite the docs'
+  PNGs and need the private PCG folder -- the owner's call); the private
+  module's own bindings (e.g. LibraryExtension's number()) still coerce --
+  out of this step's scope.
   Original RFC text, project owner's framing: "harden our application layer of
   CHOC and JS by QuickJS". Read here as: use CHOC's own QuickJS engine
   (`choc/javascript/`, upstream, same commit we vendor) as a HEADLESS JS

@@ -1,9 +1,13 @@
 #include "EditorBridge.h"
 
 #include <algorithm>
+#include <climits>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+
+#include "choc/text/choc_JSON.h"
 
 #include "kronos/CombiDecoder.h"
 #include "kronos/ProgramDecoder.h"
@@ -44,33 +48,93 @@ std::vector<uint8_t> readResourceFile(const std::string& relativePath) {
 #endif
 }
 
+// --- Strict argument readers (EditorBridge::ArgumentError's doc comment) ---
+//
+// A missing argument or null ("not given": JS undefined/NaN/Infinity arrive
+// as null) yields the reader's fallback, exactly as before 2026-12-12. A
+// PRESENT value must have the right type and range, or the reader throws
+// ArgumentError naming the argument and what it got -- nothing is coerced.
+using ArgumentError = EditorBridge::ArgumentError;
+
+// At most ~60 characters of the offending value's JSON, for error messages.
+std::string shortJson(const choc::value::ValueView& value) {
+    auto text = choc::json::toString(value);
+    if (text.size() > 60) text = text.substr(0, 57) + "...";
+    return text;
+}
+
+std::string argumentName(size_t index) { return "argument " + std::to_string(index + 1); }
+
+bool isGiven(const choc::value::ValueView& value) { return !value.isVoid(); }
+
+bool hasArg(const choc::value::ValueView& args, size_t index) {
+    return args.isArray() && args.size() > index && isGiven(args[static_cast<uint32_t>(index)]);
+}
+
+// An integral JS number within [min, max]; anything else throws.
+int integerValue(const choc::value::ValueView& value, const std::string& what, double min = INT_MIN,
+                 double max = INT_MAX) {
+    if (value.isInt32() || value.isInt64() || value.isFloat32() || value.isFloat64()) {
+        const double d = value.getWithDefault<double>(0);
+        if (std::isfinite(d) && d == std::trunc(d) && d >= min && d <= max) return static_cast<int>(d);
+    }
+    const bool intRange = min == INT_MIN && max == INT_MAX;
+    throw ArgumentError(what + ": expected an integer" +
+                        (intRange ? std::string() : " " + std::to_string(static_cast<long long>(min)) + ".." +
+                                                        std::to_string(static_cast<long long>(max))) +
+                        ", got " + shortJson(value));
+}
+
 std::string stringArg(const choc::value::ValueView& args, size_t index) {
-    if (args.isArray() && args.size() > index) return args[static_cast<uint32_t>(index)].getWithDefault<std::string>({});
-    return {};
+    if (!hasArg(args, index)) return {};
+    const auto value = args[static_cast<uint32_t>(index)];
+    if (!value.isString()) throw ArgumentError(argumentName(index) + ": expected a string, got " + shortJson(value));
+    return std::string(value.getString());
 }
 
 int intArg(const choc::value::ValueView& args, size_t index, int fallback = -1) {
-    if (!args.isArray() || args.size() <= index) return fallback;
-    return static_cast<int>(args[static_cast<uint32_t>(index)].getWithDefault<double>(fallback));
+    if (!hasArg(args, index)) return fallback;
+    return integerValue(args[static_cast<uint32_t>(index)], argumentName(index));
 }
 
 bool boolArg(const choc::value::ValueView& args, size_t index, bool fallback = false) {
-    if (!args.isArray() || args.size() <= index) return fallback;
-    return args[static_cast<uint32_t>(index)].getWithDefault<bool>(fallback);
+    if (!hasArg(args, index)) return fallback;
+    const auto value = args[static_cast<uint32_t>(index)];
+    if (!value.isBool()) throw ArgumentError(argumentName(index) + ": expected true/false, got " + shortJson(value));
+    return value.getBool();
 }
 
-// Reads args[index] as a nested JS array of numbers (e.g. a raw record's
-// bytes) into a std::vector<uint8_t>. Empty if the argument is missing or
-// isn't an array -- callers (getSongRecordBytes/putSongRecordBytes) treat an
-// unexpected size as a validation failure, same as any other bad input.
+// A JS array (the argument itself must be one when given); empty if not given.
+choc::value::ValueView arrayArg(const choc::value::ValueView& args, size_t index, const char* expected) {
+    if (!hasArg(args, index)) return {};
+    const auto value = args[static_cast<uint32_t>(index)];
+    if (!value.isArray()) throw ArgumentError(argumentName(index) + ": expected " + expected + ", got " + shortJson(value));
+    return value;
+}
+
+// Reads args[index] as a JS array of bytes (e.g. a raw record) into a
+// std::vector<uint8_t>: every element an integer 0..255. Empty if not
+// given -- callers (putSongRecordBytes/...) treat an unexpected size as a
+// validation failure, same as any other bad input. A typed array arrives
+// as a JSON object, not an array, and is refused: callers Array.from() it.
 std::vector<uint8_t> bytesArg(const choc::value::ValueView& args, size_t index) {
     std::vector<uint8_t> result;
-    if (!args.isArray() || args.size() <= index) return result;
-    auto arr = args[static_cast<uint32_t>(index)];
+    const auto arr = arrayArg(args, index, "an array of bytes");
     if (!arr.isArray()) return result;
     result.reserve(arr.size());
-    for (uint32_t i = 0; i < arr.size(); ++i) result.push_back(static_cast<uint8_t>(arr[i].getWithDefault<double>(0)));
+    for (uint32_t i = 0; i < arr.size(); ++i) {
+        result.push_back(static_cast<uint8_t>(
+            integerValue(arr[i], argumentName(index) + ", byte " + std::to_string(i), 0, 255)));
+    }
     return result;
+}
+
+// A required integer member of one object inside an array argument.
+int memberInt(const choc::value::ValueView& element, const char* member, const std::string& where) {
+    if (!element.isObject()) throw ArgumentError(where + ": expected an object, got " + shortJson(element));
+    const auto value = element[member];
+    if (!isGiven(value)) throw ArgumentError(where + "." + member + ": missing");
+    return integerValue(value, where + "." + member);
 }
 
 // Reads args[index] as a JS array of {srcBank, srcNumber, dstBank, dstNumber?}
@@ -81,26 +145,33 @@ std::vector<uint8_t> bytesArg(const choc::value::ValueView& args, size_t index) 
 // slot" sentinel) when omitted, so older-shaped placement objects (bank
 // only) still work unchanged. Empty if the argument is missing or isn't an
 // array.
-// A JS array of {srcBank, srcNumber, dstBank, dstNumber}.
-std::vector<kronos::PcgFile::ProgramPlacement> placementsFromArray(const choc::value::ValueView& arr) {
+// A JS array of {srcBank, srcNumber, dstBank, dstNumber}. srcBank/srcNumber/
+// dstBank are required (they used to default to 0 -- a placement missing its
+// bank silently meant bank 0); `what` names the argument in errors. Not
+// given (void) = no placements.
+std::vector<kronos::PcgFile::ProgramPlacement> placementsFromArray(const choc::value::ValueView& arr,
+                                                                   const std::string& what = "placements") {
     std::vector<kronos::PcgFile::ProgramPlacement> result;
-    if (!arr.isArray()) return result;
+    if (!isGiven(arr)) return result;
+    if (!arr.isArray()) throw ArgumentError(what + ": expected an array, got " + shortJson(arr));
     result.reserve(arr.size());
     for (uint32_t i = 0; i < arr.size(); ++i) {
-        auto element = arr[i];
+        const auto element = arr[i];
+        const std::string where = what + "[" + std::to_string(i) + "]";
         kronos::PcgFile::ProgramPlacement placement;
-        placement.srcBank = static_cast<int>(element["srcBank"].getWithDefault<double>(0));
-        placement.srcNumber = static_cast<int>(element["srcNumber"].getWithDefault<double>(0));
-        placement.dstBank = static_cast<int>(element["dstBank"].getWithDefault<double>(0));
-        placement.dstNumber = static_cast<int>(element["dstNumber"].getWithDefault<double>(-1));
+        placement.srcBank = memberInt(element, "srcBank", where);
+        placement.srcNumber = memberInt(element, "srcNumber", where);
+        placement.dstBank = memberInt(element, "dstBank", where);
+        const auto dstNumber = element["dstNumber"];
+        placement.dstNumber = isGiven(dstNumber) ? integerValue(dstNumber, where + ".dstNumber") : -1;
         result.push_back(placement);
     }
     return result;
 }
 
 std::vector<kronos::PcgFile::ProgramPlacement> placementsArg(const choc::value::ValueView& args, size_t index) {
-    if (!args.isArray() || args.size() <= index) return {};
-    return placementsFromArray(args[static_cast<uint32_t>(index)]);
+    if (!hasArg(args, index)) return {};
+    return placementsFromArray(args[static_cast<uint32_t>(index)], argumentName(index));
 }
 
 // Reads args[index] as a JS array of {bank, number} objects (the Duplicates
@@ -113,15 +184,12 @@ std::vector<kronos::PcgFile::ProgramPlacement> placementsArg(const choc::value::
 // then simply have nothing to do, not a crash.
 std::vector<std::pair<int, int>> targetsArg(const choc::value::ValueView& args, size_t index) {
     std::vector<std::pair<int, int>> result;
-    if (!args.isArray() || args.size() <= index) return result;
-    auto arr = args[static_cast<uint32_t>(index)];
+    const auto arr = arrayArg(args, index, "an array of {bank, number}");
     if (!arr.isArray()) return result;
     result.reserve(arr.size());
     for (uint32_t i = 0; i < arr.size(); ++i) {
-        auto element = arr[i];
-        const int bank = static_cast<int>(element["bank"].getWithDefault<double>(0));
-        const int number = static_cast<int>(element["number"].getWithDefault<double>(0));
-        result.emplace_back(bank, number);
+        const std::string where = argumentName(index) + "[" + std::to_string(i) + "]";
+        result.emplace_back(memberInt(arr[i], "bank", where), memberInt(arr[i], "number", where));
     }
     return result;
 }
@@ -137,11 +205,12 @@ choc::value::Value bytesToValue(const std::vector<uint8_t>& bytes) {
 // missing or isn't an array.
 std::vector<int> intArrayArg(const choc::value::ValueView& args, size_t index) {
     std::vector<int> result;
-    if (!args.isArray() || args.size() <= index) return result;
-    auto arr = args[static_cast<uint32_t>(index)];
+    const auto arr = arrayArg(args, index, "an array of integers");
     if (!arr.isArray()) return result;
     result.reserve(arr.size());
-    for (uint32_t i = 0; i < arr.size(); ++i) result.push_back(static_cast<int>(arr[i].getWithDefault<double>(0)));
+    for (uint32_t i = 0; i < arr.size(); ++i) {
+        result.push_back(integerValue(arr[i], argumentName(index) + "[" + std::to_string(i) + "]"));
+    }
     return result;
 }
 
@@ -1620,7 +1689,15 @@ choc::value::Value EditorBridge::applyCombiCopyRaw(int dstDatasetId, const krono
                                                    int dstBank, int dstNumber, const choc::value::ValueView& placements) {
     auto* dstFile = fileOf(dstDatasetId);
     if (dstFile == nullptr) return makeError("Dataset " + std::to_string(dstDatasetId) + " has no file loaded");
-    auto result = dstFile->applyCombiCrossDatasetCopy(src, dstBank, dstNumber, placementsFromArray(placements));
+    // Called from a private module's own binding, not bindEditorBridgeFunctions()'s
+    // guard -- so a bad placement becomes {ok:false, error} right here.
+    std::vector<kronos::PcgFile::ProgramPlacement> parsedPlacements;
+    try {
+        parsedPlacements = placementsFromArray(placements);
+    } catch (const ArgumentError& e) {
+        return makeError(e.what());
+    }
+    auto result = dstFile->applyCombiCrossDatasetCopy(src, dstBank, dstNumber, parsedPlacements);
     if (!result.ok) return makeError(result.error);
     auto value = makeOk();
     value.setMember("setlistRefsRepointed", result.setlistRefsRepointed);
@@ -1647,7 +1724,14 @@ choc::value::Value EditorBridge::applySetlistEntriesCopyRaw(int dstDatasetId,
                                                             const choc::value::ValueView& placements) {
     auto* dstFile = fileOf(dstDatasetId);
     if (dstFile == nullptr) return makeError("Dataset " + std::to_string(dstDatasetId) + " has no file loaded");
-    const auto result = dstFile->applySetlistEntriesCopy(sources, setlistIndex, firstSlot, placementsFromArray(placements));
+    // Private-module caller, outside the binding guard: see applyCombiCopyRaw().
+    std::vector<kronos::PcgFile::ProgramPlacement> parsedPlacements;
+    try {
+        parsedPlacements = placementsFromArray(placements);
+    } catch (const ArgumentError& e) {
+        return makeError(e.what());
+    }
+    const auto result = dstFile->applySetlistEntriesCopy(sources, setlistIndex, firstSlot, parsedPlacements);
     if (!result.ok) return makeError(result.error);
     auto value = makeOk();
     value.setMember("copied", result.copied);

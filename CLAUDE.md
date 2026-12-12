@@ -130,6 +130,9 @@ reasoning -- this is a compressed pointer, not a replacement). Short version:
   itself is tested from JS too (`tests/bridge/*.bridge.test.js`, `ctest -R
   '^bridge'`): the real EditorBridge, bound by the same `bindEditorBridgeFunctions()`
   list the app uses -- a new or changed bridge method gets a contract check there.
+  Bridge arguments are strict (EditorBridge::ArgumentError): read them only through
+  the readers in EditorBridge.cpp, never `getWithDefault` on raw args -- a wrong type
+  must come back as `{ok:false, error}`, not be coerced into a real slot.
 
 This shape is explicitly not committed to being final -- revisit it as each piece
 (Program decoder now done; chunk-based component wiring next) proves itself against

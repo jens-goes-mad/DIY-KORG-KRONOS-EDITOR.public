@@ -1,6 +1,37 @@
 #pragma once
 
+#include <exception>
+#include <string>
+#include <utility>
+
 #include "EditorBridge.h"
+
+namespace editor_bridge_detail {
+
+// Wraps every binding so no exception ever leaves a bound method: a bad
+// argument (EditorBridge::ArgumentError) and anything else thrown (e.g. a
+// choc::value::Error from indexing a malformed object) become
+// {ok:false, error: "<function>: ..."} -- instead of CHOC's message-less
+// promise rejection, which the frontend can't explain to anyone.
+template <typename Binder>
+struct GuardedBinder {
+    Binder& target;
+
+    template <typename Fn>
+    void bind(const std::string& name, Fn&& fn) {
+        target.bind(name, [name, fn = std::forward<Fn>(fn)](const choc::value::ValueView& args) -> choc::value::Value {
+            try {
+                return fn(args);
+            } catch (const EditorBridge::ArgumentError& e) {
+                return EditorBridge::makeError(name + ": " + e.what());
+            } catch (const std::exception& e) {
+                return EditorBridge::makeError(name + " failed: " + e.what());
+            }
+        });
+    }
+};
+
+}  // namespace editor_bridge_detail
 
 // Every EditorBridge method the frontend can call, bound 1:1 by name --
 // shared verbatim between every window this app opens (main.cpp's
@@ -18,8 +49,12 @@
 // ValueView&)) shape, QuickJS instead of a WebView). A bridge contract test
 // therefore calls exactly what the frontend calls -- a method bound here but
 // missing there (or the other way round) can't happen.
+//
+// Every binding goes through editor_bridge_detail::GuardedBinder above: a
+// bound method never throws to the WebView, it returns {ok:false, error}.
 template <typename Binder>
-void bindEditorBridgeFunctions(Binder& view, EditorBridge& bridge) {
+void bindEditorBridgeFunctions(Binder& binder, EditorBridge& bridge) {
+    editor_bridge_detail::GuardedBinder<Binder> view{binder};
     view.bind("openFile", [&bridge](const choc::value::ValueView& args) { return bridge.openFile(args); });
     view.bind("openFileDialog",
                [&bridge](const choc::value::ValueView& args) { return bridge.openFileDialog(args); });
