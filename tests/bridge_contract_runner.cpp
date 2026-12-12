@@ -8,6 +8,8 @@
 // One process per test file, so every test starts with a fresh bridge (no
 // datasets open, ids from #1). The test gets `fixtures`:
 //   fixtures.syntheticPcg      a freshly written copy of tests/SyntheticPcg.h's file
+//   fixtures.syntheticPcgVariant  the same file, "Test Combi" Timbre 1 -> Program 6
+//                              (not 5) -- a second dataset that diverges
 //   fixtures.scratchDir        an empty directory for saveFileAs() targets
 //   fixtures.boundFunctions    every name bindEditorBridgeFunctions() binds, in order
 //   fixtures.mockBridgeSource  frontend/mock_bridge.js's text, for the drift
@@ -18,6 +20,8 @@
 // openHtmlInBrowser) are replaced with stubs returning {ok:false} -- a
 // headless test must never pop a dialog or launch a browser.
 
+#include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -69,11 +73,28 @@ int main(int argc, char** argv) {
     fs::remove_all(workDir, ignored);
     fs::create_directories(workDir / "scratch");
 
-    const fs::path pcgPath = workDir / "Synthetic.PCG";
-    {
-        const auto bytes = synthetic_pcg::buildSyntheticPcgFile();
-        std::ofstream out(pcgPath, std::ios::binary);
+    const auto writeFile = [](const fs::path& path, const std::vector<uint8_t>& bytes) {
+        std::ofstream out(path, std::ios::binary);
         out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+    const fs::path pcgPath = workDir / "Synthetic.PCG";
+    const auto syntheticBytes = synthetic_pcg::buildSyntheticPcgFile();
+    writeFile(pcgPath, syntheticBytes);
+
+    // The same file with one Combi change, for cross-dataset comparisons: the
+    // bridge has no way to write Combi bytes, and the synthetic file has no
+    // Init Combi donor for resetCombi(). "Test Combi"'s Timbre 1 points at
+    // Program number 6 instead of 5 (SyntheticPcg.cpp's makeCbkCombiRecord()).
+    const fs::path variantPath = workDir / "Synthetic-Variant.PCG";
+    {
+        auto bytes = syntheticBytes;
+        const std::string name = "Test Combi";
+        const auto at = std::search(bytes.begin(), bytes.end(), name.begin(), name.end());
+        if (at == bytes.end()) throw std::runtime_error("synthetic file has no \"Test Combi\"");
+        uint8_t& timbre1Number = *(at + static_cast<std::ptrdiff_t>(synthetic_pcg::kTimbreBaseOffset));
+        if (timbre1Number != 5) throw std::runtime_error("\"Test Combi\" Timbre 1 isn't Program 5 any more");
+        timbre1Number = 6;
+        writeFile(variantPath, bytes);
     }
 
     EditorBridge bridge;
@@ -93,6 +114,7 @@ int main(int argc, char** argv) {
         }
         auto fixtures = choc::value::createObject("");
         fixtures.setMember("syntheticPcg", pcgPath.string());
+        fixtures.setMember("syntheticPcgVariant", variantPath.string());
         fixtures.setMember("scratchDir", (workDir / "scratch").string());
         auto names = choc::value::createEmptyArray();
         for (const auto& name : boundNames) names.addArrayElement(name);

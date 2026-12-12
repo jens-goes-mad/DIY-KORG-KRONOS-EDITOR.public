@@ -3116,6 +3116,33 @@ by which repo the eventual work would actually land in. Created 2026-09-22.
   exit 1. Also noticed: `insertSetlistEntry` is bound but nothing in either
   frontend calls it (its doc comment names a row-menu action that doesn't
   exist) -- left as is, for the owner.
+  **Same day, the 8 UI-called functions MOCKED** (owner's request):
+  findDuplicateProgramsAcrossDatasets, findDivergentProgramsAcrossDatasets,
+  findProgramDifferencesAcrossDatasets, findDivergentCombisAcrossDatasets
+  -- straight ports of PcgFile's algorithms (same rules, partner preference,
+  pair dedup, sort order), with a mock record's CONTENT = every field except
+  slot and reference counts (programContent()/combiContent()) standing in
+  for the hashes; resolveCombiDivergenceChange -- the real Timbre lines
+  ("Timbre N: <ref> -> <ref>" via the real describeTimbreRef() wording,
+  "status: ...", "Volume a -> b") plus the "Other section differs"
+  catch-all, each able to copy itself across, same error texts;
+  moveProgramWithinBank/moveProgramToBank (one shared
+  repointProgramReferences() that collects all referrers before rewriting
+  any, so shifted ranges can't re-catch; vacated source = the bank's Init
+  Program); resetCombi (blank from a same-bank Init Combi donor, may be
+  itself, renamed "- Init Combi -", nothing repointed). KNOWN_UNMOCKED is
+  down to 5, none UI-called. The drift test now builds real divergence: the
+  runner writes `fixtures.syntheticPcgVariant` ("Test Combi" Timbre 1 ->
+  Program 6 instead of 5 -- the bridge can't write Combi bytes and the
+  synthetic file has no Init Combi donor) and renames Program 0/2 through
+  the bridge; real and mock results of all 8 compared by shape with data on
+  both sides, plus behaviour checks (real: "renamed" row, the named Timbre
+  change, resolve makes the divergence disappear on both sides, a move
+  repoints all 3 Set List refs of the 2 shifted Programs). Not checked: the
+  mock in a real browser page (it runs here from its source in QuickJS, the
+  pane.js helpers stubbed). Existing older mock loops that repoint Program
+  refs (swapProgram/resolveDuplicateProgram/compactProgramBank) are near
+  copies of repointProgramReferences() -- not refactored, for the owner.
   Original RFC text, project owner's framing: "harden our application layer of
   CHOC and JS by QuickJS". Read here as: use CHOC's own QuickJS engine
   (`choc/javascript/`, upstream, same commit we vendor) as a HEADLESS JS

@@ -959,6 +959,116 @@
     return ok({ moved, setlistRefsRepointed, combiRefsRepointed });
   };
 
+  // A mock Program's "content" -- everything the mock knows about the sound
+  // itself, i.e. every field except its slot and its reference counts.
+  // Stands in for the real record bytes wherever the real bridge moves or
+  // compares content (moves below, the cross-dataset comparisons further down).
+  const PROGRAM_SLOT_FIELDS = ["bank", "number", "setlistReferenceCount", "combiReferenceCountAvailable", "combiReferenceCount"];
+  function programContent(program) {
+    return Object.fromEntries(Object.entries(program).filter(([key]) => !PROGRAM_SLOT_FIELDS.includes(key)));
+  }
+  function setProgramContent(program, content) {
+    for (const key of Object.keys(program)) if (!PROGRAM_SLOT_FIELDS.includes(key)) delete program[key];
+    Object.assign(program, content);
+  }
+  // The bank-matching Init Program -- what the real bridge writes from
+  // resources/Init-Program-*.raw; same values as makeFakePrograms()' own
+  // empty filler slot (EXi defaults to AL-1 = 2).
+  function initProgramContent(bankType) {
+    return {
+      name: bankType === 0 ? "Init Program" : "Init EXi Program",  // kronos::ProgramBankType::Hd1 = 0
+      bankType,
+      exiAlgorithmType: bankType === 1 ? 2 : 0,
+      usesUserSamples: false,
+      usesExsSamples: false,
+    };
+  }
+
+  // Repoints every Set List slot and Combi Timbre referencing a Program
+  // (rawBankCode standing in for the Program bank, as in swapProgram()/
+  // compactProgramBank()). `moves` = [{bank, number, toBank, toNumber}]; all
+  // referrers are collected BEFORE any is rewritten, so a shifted range never
+  // re-catches what it just moved.
+  function repointProgramReferences(dataset, moves) {
+    const pending = [];
+    for (const move of moves) {
+      for (const setlistIndex of Object.keys(dataset.songs)) {
+        for (const song of dataset.songs[setlistIndex]) {
+          if (song.isProgram && song.bank === move.bank && song.number === move.number) pending.push({ ref: song, kind: "setlist", move });
+        }
+      }
+      for (const combi of dataset.combis) {
+        for (const t of combi.timbres) {
+          if (!t.isDefault && t.rawBankCode === move.bank && t.number === move.number) pending.push({ ref: t, kind: "combi", move });
+        }
+      }
+    }
+    const counts = { setlist: 0, combi: 0 };
+    for (const { ref, kind, move } of pending) {
+      if (kind === "setlist") ref.bank = move.toBank;
+      else ref.rawBankCode = move.toBank;
+      ref.number = move.toNumber;
+      counts[kind]++;
+    }
+    return counts;
+  }
+
+  // Mirrors PcgFile::moveProgramWithinBank(): the Program moves to toNumber,
+  // everything between shifts by one, and every shifted record's Set List and
+  // Combi Timbre referrers follow it. Sparse like moveCombiWithinBank() above:
+  // only Programs that exist in mock data shift.
+  window.moveProgramWithinBank = (datasetId, bank, fromNumber, toNumber) => {
+    const dataset = datasets[datasetId];
+    if (!dataset) return fail(`Dataset ${datasetId} has no file loaded`);
+    const moving = dataset.programs.find((p) => p.bank === bank && p.number === fromNumber);
+    if (!moving || toNumber < 0 || toNumber > 127) return fail("No such Program bank, or an index is out of range");
+    if (fromNumber === toNumber) return ok({ setlistRefsRepointed: 0, combiRefsRepointed: 0, combiRefsSkipped: 0 });
+
+    const step = toNumber < fromNumber ? 1 : -1;
+    const shifted = dataset.programs.filter((p) =>
+      p.bank === bank && p !== moving &&
+      (step === 1 ? p.number >= toNumber && p.number < fromNumber : p.number > fromNumber && p.number <= toNumber));
+    const moves = [{ program: moving, to: toNumber }, ...shifted.map((p) => ({ program: p, to: p.number + step }))];
+    const refs = repointProgramReferences(
+      dataset, moves.map((m) => ({ bank, number: m.program.number, toBank: bank, toNumber: m.to })));
+    for (const m of moves) m.program.number = m.to;
+
+    markEdited(dataset);
+    return ok({ setlistRefsRepointed: refs.setlist, combiRefsRepointed: refs.combi, combiRefsSkipped: 0 });
+  };
+
+  // Mirrors PcgFile::moveProgramToBank(): the Program overwrites a slot in
+  // ANOTHER bank of the same engine type, the vacated source becomes the
+  // bank's Init Program, and the source's referrers follow it. Refuses if the
+  // destination is still referenced by a Set List slot or Combi Timbre.
+  window.moveProgramToBank = (datasetId, srcBank, srcNumber, dstBank, dstNumber) => {
+    const dataset = datasets[datasetId];
+    if (!dataset) return fail(`Dataset ${datasetId} has no file loaded`);
+    if (srcBank === dstBank) return fail("Use moveProgramWithinBank() for a same-bank move");
+    const src = dataset.programs.find((p) => p.bank === srcBank && p.number === srcNumber);
+    if (!src) return fail("No such source Program");
+    const dst = dataset.programs.find((p) => p.bank === dstBank && p.number === dstNumber);
+    if (!dst) return fail("No such destination Program");
+    if (src.bankType !== dst.bankType) {
+      return fail(
+        "Can't move: the two banks are different engine types (HD-1/EXi) -- " +
+          "a Program can only be loaded into a bank of the matching type."
+      );
+    }
+    const dstReferenced =
+      Object.values(dataset.songs).some((list) => list.some((s) => s.isProgram && s.bank === dstBank && s.number === dstNumber)) ||
+      dataset.combis.some((c) => c.timbres.some((t) => !t.isDefault && t.rawBankCode === dstBank && t.number === dstNumber));
+    if (dstReferenced) {
+      return fail("Can't overwrite -- the destination Program is still referenced by a Set List slot or Combi Timbre");
+    }
+
+    setProgramContent(dst, programContent(src));
+    setProgramContent(src, initProgramContent(src.bankType));
+    const refs = repointProgramReferences(dataset, [{ bank: srcBank, number: srcNumber, toBank: dstBank, toNumber: dstNumber }]);
+    markEdited(dataset);
+    return ok({ setlistRefsRepointed: refs.setlist, combiRefsRepointed: refs.combi, combiRefsSkipped: 0 });
+  };
+
   window.resetProgram = (datasetId, bank, number) => {
     const dataset = datasets[datasetId];
     if (!dataset) return fail(`Dataset ${datasetId} has no file loaded`);
@@ -1008,6 +1118,33 @@
     }
     markEdited(dataset);
     return ok({ setlistRefsRepointed });
+  };
+
+  // A mock Combi's "content": everything except its slot and its Set List
+  // references -- same role as programContent() above.
+  const COMBI_SLOT_FIELDS = ["bank", "number", "setlistReferenceCount", "setlistUsages"];
+  function combiContent(combi) {
+    return JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(combi).filter(([key]) => !COMBI_SLOT_FIELDS.includes(key)))));
+  }
+  function setCombiContent(combi, content) {
+    for (const key of Object.keys(combi)) if (!COMBI_SLOT_FIELDS.includes(key)) delete combi[key];
+    Object.assign(combi, combiContent(content));
+  }
+
+  // Mirrors PcgFile::resetCombi(): the slot gets a blank record copied from
+  // an "Init Combi" in the same bank (a blank slot may donate to itself, as
+  // in the real findBlankCombiDonor()), renamed "- Init Combi -". Nothing is
+  // repointed -- Set List slots keep pointing here and show the blank.
+  window.resetCombi = (datasetId, bank, number) => {
+    const dataset = datasets[datasetId];
+    if (!dataset) return fail(`Dataset ${datasetId} has no file loaded`);
+    const combi = dataset.combis.find((c) => c.bank === bank && c.number === number);
+    if (!combi) return fail("No such Combi slot");
+    const donor = dataset.combis.find((c) => c.bank === bank && looksLikeEmptyCombiName(c.name));
+    if (!donor) return fail('Can\'t reset -- no "Init Combi" slot exists in this bank to copy from');
+    setCombiContent(combi, { ...combiContent(donor), name: "- Init Combi -" });
+    markEdited(dataset);
+    return ok();
   };
 
   // Mirrors PcgFile::moveCombiWithinBank() -- see its own doc comment.
@@ -1437,6 +1574,200 @@
     const dataset = datasets[datasetId];
     if (!dataset) return Promise.resolve([]);
     return Promise.resolve(findNameCollisions(dataset.combis, looksLikeEmptyCombiName));
+  };
+
+  // --- Cross-dataset comparisons (the sidebar's Find, Compare, Resolve) ---
+  //
+  // Ports of PcgFile's findDuplicateProgramsAcrossFiles()/
+  // findDivergentProgramsAcrossFiles()/findProgramDifferencesAcrossFiles()/
+  // findDivergentCombisAcrossFiles() -- same rules, same order -- with
+  // programContent()/combiContent() standing in for the record hashes. Two
+  // mock files start identical; any edit (reset, move, copy) makes them differ.
+
+  const contentKey = (content) => JSON.stringify(Object.keys(content).sort().map((key) => [key, content[key]]));
+  const programKey = (p) => contentKey(programContent(p));
+  const programKeyIgnoringName = (p) => contentKey({ ...programContent(p), name: undefined });
+  const inBankFilter = (bankFilter, bank) => !bankFilter || bankFilter.length === 0 || bankFilter.includes(bank);
+  const bySlot = (x, y) => (x.bank !== y.bank ? x.bank - y.bank : x.number - y.number);
+  const basename = (path) => String(path).split(/[\\/]/).pop();
+
+  window.findDuplicateProgramsAcrossDatasets = (datasetIds, bankFilter) => {
+    const ids = (datasetIds || []).filter((id) => datasets[id]);  // an id no longer open is skipped
+    const byKey = new Map();
+    ids.forEach((datasetId, fileIndex) => {
+      for (const p of datasets[datasetId].programs) {
+        if (looksLikeEmptyProgramName(p.name) || !inBankFilter(bankFilter, p.bank)) continue;
+        const key = programKey(p);
+        if (!byKey.has(key)) byKey.set(key, []);
+        byKey.get(key).push({ fileIndex, p });
+      }
+    });
+    const groups = [];
+    for (const members of byKey.values()) {
+      members.sort((x, y) => x.fileIndex - y.fileIndex || bySlot(x.p, y.p));
+      if (!members.some((m) => m.fileIndex !== members[0].fileIndex)) continue;  // one file only: its own Duplicates tab
+      groups.push(members);
+    }
+    groups.sort((x, y) => x[0].fileIndex - y[0].fileIndex || bySlot(x[0].p, y[0].p));
+    return Promise.resolve(groups.map((members) => ({
+      members: members.map(({ fileIndex, p }) => ({
+        datasetId: ids[fileIndex],
+        filename: basename(datasets[ids[fileIndex]].displayName),
+        bank: p.bank,
+        number: p.number,
+        name: p.name,
+        bankType: p.bankType,
+      })),
+    })));
+  };
+
+  window.findDivergentProgramsAcrossDatasets = (datasetIdA, datasetIdB, bankFilter) => {
+    const a = datasets[datasetIdA];
+    const b = datasets[datasetIdB];
+    if (!a || !b) return Promise.resolve([]);
+    const rows = [];
+    for (const pa of a.programs) {
+      if (!inBankFilter(bankFilter, pa.bank)) continue;
+      const pb = b.programs.find((p) => p.bank === pa.bank && p.number === pa.number);
+      if (!pb || programKey(pa) === programKey(pb)) continue;  // not in both, or identical
+      rows.push({ bank: pa.bank, number: pa.number, nameA: pa.name, nameB: pb.name, bankType: pa.bankType });
+    }
+    return Promise.resolve(rows.sort(bySlot));
+  };
+
+  const DIFFERENCE_KIND_ORDER = ["onlyInA", "onlyInB", "renamed", "modifiedTwin", "moved"];
+  window.findProgramDifferencesAcrossDatasets = (datasetIdA, datasetIdB, bankFilter) => {
+    const a = datasets[datasetIdA];
+    const b = datasets[datasetIdB];
+    if (!a || !b) return Promise.resolve([]);
+    const entries = (dataset) => dataset.programs.filter((p) => !looksLikeEmptyProgramName(p.name)).sort(bySlot);
+    const entriesA = entries(a);
+    const entriesB = entries(b);
+    // Same slot wins, else the lowest (candidates are in slot order).
+    const pick = (candidates, self) => candidates.find((c) => c.bank === self.bank && c.number === self.number) || candidates[0] || null;
+
+    const rows = [];
+    const seenPairs = new Set();
+    const classify = (mine, other, mineIsA) => {
+      for (const e of mine) {
+        if (!inBankFilter(bankFilter, e.bank)) continue;
+        let kind = mineIsA ? "onlyInA" : "onlyInB";
+        let partner = null;
+        const exact = other.filter((o) => programKey(o) === programKey(e));
+        const masked = other.filter((o) => programKeyIgnoringName(o) === programKeyIgnoringName(e));
+        const sameName = other.filter((o) => o.name === e.name);
+        if (exact.length) {
+          partner = pick(exact, e);
+          if (partner.bank === e.bank && partner.number === e.number) continue;  // identical, same slot
+          kind = "moved";
+        } else if (masked.length) {
+          partner = pick(masked, e);
+          kind = "renamed";
+        } else if (sameName.length) {
+          partner = pick(sameName, e);
+          kind = "modifiedTwin";
+        }
+        const [pa, pb] = mineIsA ? [e, partner] : [partner, e];
+        const row = {
+          kind,
+          aBank: pa ? pa.bank : -1, aNumber: pa ? pa.number : -1, aName: pa ? pa.name : "",
+          bBank: pb ? pb.bank : -1, bNumber: pb ? pb.number : -1, bName: pb ? pb.name : "",
+          bankType: e.bankType,
+        };
+        const pairKey = `${row.aBank}/${row.aNumber}/${row.bBank}/${row.bNumber}`;
+        if (partner && seenPairs.has(pairKey)) continue;  // already reported from A's side
+        if (partner) seenPairs.add(pairKey);
+        rows.push(row);
+      }
+    };
+    classify(entriesA, entriesB, true);
+    classify(entriesB, entriesA, false);
+    const slotOf = (r) => (r.aBank >= 0 ? [r.aBank, r.aNumber] : [r.bBank, r.bNumber]);
+    rows.sort((x, y) => {
+      const kx = DIFFERENCE_KIND_ORDER.indexOf(x.kind), ky = DIFFERENCE_KIND_ORDER.indexOf(y.kind);
+      if (kx !== ky) return kx - ky;
+      const [xb, xn] = slotOf(x), [yb, yn] = slotOf(y);
+      return xb !== yb ? xb - yb : xn - yn;
+    });
+    return Promise.resolve(rows);
+  };
+
+  // Mirrors kronos::describeCombiDivergence() for what the mock's Combis
+  // carry -- each Timbre's reference, status and Volume as named lines with
+  // values, in the real wording (describeTimbreRef(): "(empty)", else the bank
+  // name or "code <raw>", then the number), and the catch-all "Other section
+  // differs" when only something else (name, MIDI channel, KARMA) differs.
+  // Each change knows how to copy itself from one Combi to the other, for
+  // resolveCombiDivergenceChange(). Descriptions are directional: (a, b).
+  const TIMBRE_STATUS_NAMES = ["Off", "Internal", "External", "Ex2"];
+  const timbreStatusName = (status) => TIMBRE_STATUS_NAMES[status] || "Unknown";
+  const describeTimbreRef = (t) => (t.isDefault ? "(empty)" : `${t.bankName || `code ${t.rawBankCode}`} ${t.number}`);
+  function describeMockCombiDivergence(a, b) {
+    const changes = [];
+    a.timbres.forEach((ta, i) => {
+      const tb = b.timbres[i];
+      if (!tb) return;
+      if (ta.isDefault !== tb.isDefault || ta.number !== tb.number || ta.rawBankCode !== tb.rawBankCode) {
+        changes.push({
+          description: `Timbre ${i + 1}: ${describeTimbreRef(ta)} -> ${describeTimbreRef(tb)}`,
+          apply: (target, source) => {
+            const [t, s] = [target.timbres[i], source.timbres[i]];
+            Object.assign(t, { isDefault: s.isDefault, number: s.number, rawBankCode: s.rawBankCode, bankName: s.bankName });
+          },
+        });
+      }
+      if (ta.status !== tb.status) {
+        changes.push({
+          description: `Timbre ${i + 1} status: ${timbreStatusName(ta.status)} -> ${timbreStatusName(tb.status)}`,
+          apply: (target, source) => { target.timbres[i].status = source.timbres[i].status; },
+        });
+      }
+      if (ta.volume !== tb.volume) {
+        changes.push({
+          description: `Timbre ${i + 1} Volume ${ta.volume} -> ${tb.volume}`,
+          apply: (target, source) => { target.timbres[i].volume = source.timbres[i].volume; },
+        });
+      }
+    });
+    if (changes.length === 0 && contentKey(combiContent(a)) !== contentKey(combiContent(b))) {
+      changes.push({ description: "Other section differs", apply: (target, source) => setCombiContent(target, source) });
+    }
+    return changes;
+  }
+
+  window.findDivergentCombisAcrossDatasets = (datasetIdA, datasetIdB) => {
+    const a = datasets[datasetIdA];
+    const b = datasets[datasetIdB];
+    if (!a || !b) return Promise.resolve([]);
+    const rows = [];
+    for (const ca of a.combis) {
+      const cb = b.combis.find((c) => c.bank === ca.bank && c.number === ca.number);
+      if (!cb || contentKey(combiContent(ca)) === contentKey(combiContent(cb))) continue;
+      rows.push({
+        bank: ca.bank, number: ca.number, nameA: ca.name, nameB: cb.name,
+        changes: describeMockCombiDivergence(ca, cb).map((c) => c.description),
+      });
+    }
+    return Promise.resolve(rows.sort(bySlot));
+  };
+
+  // Mirrors EditorBridge::resolveCombiDivergenceChange(): recomputes the
+  // changes in (A, B) order, finds the exact description, copies just that
+  // part in `direction`, and reports which dataset was written.
+  window.resolveCombiDivergenceChange = (datasetIdA, datasetIdB, bank, number, description, direction) => {
+    if (direction !== "a-to-b" && direction !== "b-to-a") return fail("Unknown resolve direction");
+    const a = datasets[datasetIdA];
+    const b = datasets[datasetIdB];
+    if (!a || !b) return fail("One or both datasets are no longer open");
+    const ca = a.combis.find((c) => c.bank === bank && c.number === number);
+    const cb = b.combis.find((c) => c.bank === bank && c.number === number);
+    if (!ca || !cb) return fail("No such Combi in one or both datasets");
+    const match = describeMockCombiDivergence(ca, cb).find((c) => c.description === description);
+    if (!match) return fail("This change no longer exists -- it may already be resolved, or the data changed");
+    const aToB = direction === "a-to-b";
+    match.apply(aToB ? cb : ca, aToB ? ca : cb);
+    markEdited(aToB ? b : a);
+    return ok({ resolvedDatasetId: aToB ? datasetIdB : datasetIdA });
   };
 
   // Experimental multi-window scaffolding (see STATE.md) -- the real

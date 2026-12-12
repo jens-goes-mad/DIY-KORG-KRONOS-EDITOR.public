@@ -14,27 +14,12 @@
 
 import { check, run } from "./bridge-test-kit.js";
 
-// Bound in the real bridge, not mocked (2026-12-12). The frontend CALLS the
-// ones marked *, so in plain-browser mode those UI actions fail with "not a
-// function"; the others are native-only (openFile: startup files/scenes) or
-// unused by any frontend (getProgramRecordBytes/putProgramRecordBytes,
-// insertSetlistEntry, saveFileAs). A new real function fails this test until
-// it's mocked or listed here -- deliberately, either way.
-const KNOWN_UNMOCKED = [
-  "findDivergentCombisAcrossDatasets", // *
-  "findDivergentProgramsAcrossDatasets", // *
-  "findDuplicateProgramsAcrossDatasets", // *
-  "findProgramDifferencesAcrossDatasets", // *
-  "getProgramRecordBytes",
-  "insertSetlistEntry",
-  "moveProgramToBank", // *
-  "moveProgramWithinBank", // *
-  "openFile",
-  "putProgramRecordBytes",
-  "resetCombi", // *
-  "resolveCombiDivergenceChange", // *
-  "saveFileAs",
-];
+// Bound in the real bridge, not mocked -- none of them called by the UI in
+// plain-browser mode: openFile is native-only (startup files, scenes), the
+// others are unused by any frontend (2026-12-12; the 8 the UI does call were
+// mocked the same day). A new real function fails this test until it's
+// mocked or listed here -- deliberately, either way.
+const KNOWN_UNMOCKED = ["getProgramRecordBytes", "insertSetlistEntry", "openFile", "putProgramRecordBytes", "saveFileAs"];
 // Mocked though not bound here: the private module's own binding.
 const KNOWN_MOCK_ONLY = ["openSgx2EditorWindow"];
 
@@ -70,7 +55,9 @@ function compare(real, mock, path, out = { differences: [], skipped: [] }) {
 }
 
 run(async () => {
-  const mock = { prompt: () => "Mock.PCG", open: () => null };
+  // The mock's Open dialog is window.prompt(): these are the "file names" typed.
+  const typedNames = ["Mock.PCG", "Mock.PCG", "Mock B.PCG"];
+  const mock = { prompt: () => typedNames.shift() || "Mock.PCG", open: () => null };
   const isEmptyName = (name) => !name || /init/i.test(name);
   new Function("window", "looksLikeEmptyProgramName", "looksLikeEmptyCombiName", "looksLikeEmptySetlistName",
     fixtures.mockBridgeSource)(mock, isEmptyName, isEmptyName, isEmptyName);
@@ -127,4 +114,63 @@ run(async () => {
   await both("compactSetlistEntries", 1, 1);
   await both("sortSetlistEntries", 1, 1, true);
   await both("resetSetlistEntries", 1, 1, [5], "Reset");
+
+  // --- cross-dataset: a second dataset that really differs, on both sides ---
+  // Real #2: fixtures.syntheticPcgVariant ("Test Combi" Timbre 1 -> Program 6
+  // instead of 5), plus Program 0/2 renamed through the bridge. Mock #2: a
+  // second fake file with Combi 0/0 and Program 0/1 reset.
+  check("real: variant opens as #2", (await real.openFile(fixtures.syntheticPcgVariant)).datasetId, 2);
+  check("mock: second file opens as #2", (await mock.openFileDialog()).datasetId, 2);
+  const renamed = (await real.getProgramRecordBytes(2, 0, 2)).bytes;
+  renamed[0] = "X".charCodeAt(0);  // "Unique Program" -> "Xnique Program", nothing else
+  check("real: rename Program 0/2 in #2", (await real.putProgramRecordBytes(2, 0, 2, renamed)).ok, true);
+  check("mock: reset Combi 0/0 in #2", await mock.resetCombi(2, 0, 0), { ok: true });
+  check("mock: reset Program 0/1 in #2", (await mock.resetProgram(2, 0, 1)).ok, true);
+  // The synthetic file has no "Init Combi" to copy a blank from, so the real
+  // resetCombi() can only refuse here -- the refusal is what's compared.
+  same("resetCombi refused", await real.resetCombi(1, 0, 0), await mock.resetCombi(1, 9, 9));
+
+  await both("findDuplicateProgramsAcrossDatasets", [1, 2], []);
+  await both("findDivergentProgramsAcrossDatasets", 1, 2, []);
+  await both("findProgramDifferencesAcrossDatasets", 1, 2, []);
+  const realCombiDiffs = await real.findDivergentCombisAcrossDatasets(1, 2);
+  const mockCombiDiffs = (await mock.findDivergentCombisAcrossDatasets(1, 2)).filter((d) => d.bank === 0 && d.number === 0);
+  same("findDivergentCombisAcrossDatasets(1, 2)", realCombiDiffs, mockCombiDiffs);
+  check("real: the renamed Program is a 'renamed' difference",
+    (await real.findProgramDifferencesAcrossDatasets(1, 2, [])).map((d) => [d.kind, d.aName, d.bName]),
+    [["renamed", "Unique Program", "Xnique Program"]]);
+  // Mock names repeat per bank: bank 1's "Rain Again" (EXi, so different
+  // content) is the same-name partner -- a modified twin, per the real rules.
+  check("mock: the reset Program's twin in the other bank is a 'modifiedTwin'",
+    (await mock.findProgramDifferencesAcrossDatasets(1, 2, [])).map((d) => [d.kind, d.aBank, d.aNumber, d.bBank, d.bNumber]),
+    [["modifiedTwin", 0, 1, 1, 1]]);
+  check("real: the Combi change is named with its values",
+    realCombiDiffs.map((d) => d.changes), [["Timbre 1: code 1 5 -> code 1 6"]]);
+  check("mock: its reset Combi (only the name changed) falls to the catch-all",
+    mockCombiDiffs.map((d) => d.changes), [["Other section differs"]]);
+
+  same("resolveCombiDivergenceChange(a-to-b)",
+    await real.resolveCombiDivergenceChange(1, 2, 0, 0, "Timbre 1: code 1 5 -> code 1 6", "a-to-b"),
+    await mock.resolveCombiDivergenceChange(1, 2, 0, 0, "Other section differs", "a-to-b"));
+  check("both: resolved -> the divergence is gone",
+    [(await real.findDivergentCombisAcrossDatasets(1, 2)).length,
+      (await mock.findDivergentCombisAcrossDatasets(1, 2)).filter((d) => d.bank === 0 && d.number === 0).length],
+    [0, 0]);
+  same("resolving a change that no longer exists",
+    await real.resolveCombiDivergenceChange(1, 2, 0, 0, "Timbre 1: code 1 5 -> code 1 6", "a-to-b"),
+    await mock.resolveCombiDivergenceChange(1, 2, 0, 0, "Other section differs", "a-to-b"));
+
+  // --- Program moves ---
+  // Real: Bank1 Program0 (both Test Setlist songs) moves to #1, so Program1
+  // shifts to #0 and its one Gig Setlist song follows too: 3 repointed.
+  // Mock: bank 0 #1 (referenced by mock songs) moves to #3.
+  const realMove = await real.moveProgramWithinBank(1, 1, 0, 1);
+  const mockMove = await mock.moveProgramWithinBank(1, 0, 1, 3);
+  same("moveProgramWithinBank", realMove, mockMove);
+  check("real: every Set List reference of both shifted Programs followed", [realMove.setlistRefsRepointed, (await real.getEntries(1, 0))[0].number], [3, 1]);
+  check("mock: its Set List references followed the move", mockMove.setlistRefsRepointed > 0, true);
+  // Both fixtures have one HD-1 and one EXi bank only, so a cross-bank move
+  // can only be refused -- the refusal is what's compared.
+  same("moveProgramToBank across engine types (refused)",
+    await real.moveProgramToBank(1, 0, 2, 1, 1), await mock.moveProgramToBank(1, 0, 2, 1, 1));
 });
