@@ -1759,7 +1759,8 @@ td.has-comment {
   border-top: 1px solid var(--border);
 }
 
-/* confirm-dialog.js's generic Yes/No modal -- Bulma's own `.modal-card-*`
+/* Every modal-card.js dialog (`.app-modal`: the Yes/No confirm, the private
+   library's sample-bank dialog, ...) -- Bulma's own `.modal-card-*`
    background variables (--bulma-modal-card-*-background-color) resolve from
    --bulma-scheme-main/-main-bis, which only turn dark under a real OS-level
    `prefers-color-scheme: dark`; this app forces a dark look regardless of OS
@@ -1769,19 +1770,19 @@ td.has-comment {
    dataset panel (901) since a confirm can interrupt anything, but still
    below the toast container (1000) -- same "transient always wins" rule
    toastContainer's own comment states. */
-.confirm-dialog-modal {
+.app-modal {
   z-index: 950;
 }
-.confirm-dialog-modal .modal-card-head,
-.confirm-dialog-modal .modal-card-body,
-.confirm-dialog-modal .modal-card-foot {
+.app-modal .modal-card-head,
+.app-modal .modal-card-body,
+.app-modal .modal-card-foot {
   background: var(--bulma-scheme-main, #1b1d22);
   color: var(--text);
 }
-.confirm-dialog-modal .modal-card-head {
+.app-modal .modal-card-head {
   border-bottom: 1px solid var(--border);
 }
-.confirm-dialog-modal .modal-card-foot {
+.app-modal .modal-card-foot {
   border-top: 1px solid var(--border);
   justify-content: flex-end;
   gap: 8px;
@@ -1799,7 +1800,7 @@ td.has-comment {
    reasoning any plain prose page wants regardless of theme. `.content`'s own
    colors come from Bulma's `[data-theme=dark]` variables (help.html sets
    `data-theme="dark"` on `<html>`, same as index.html), so no color
-   overrides needed here the way confirm-dialog.js's modal-card above
+   overrides needed here the way the `.app-modal` card above
    needed one -- that one specific Bulma variable doesn't follow
    `[data-theme=dark]`, `.content`'s do. */
 .usage-guide-body {

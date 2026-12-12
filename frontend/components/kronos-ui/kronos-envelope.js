@@ -12,8 +12,8 @@
 //
 // Uses lit-html for rendering (frontend/vendor/lit-html.js), NOT
 // LitElement/Custom Elements -- matches this app's own established pilot
-// pattern (see combi-cross-dataset-panel.js's and confirm-dialog.js's own
-// comments): a plain factory function owns a container element and calls
+// pattern (see combi-cross-dataset-panel.js's own comments): a plain
+// factory function owns a container element and calls
 // lit.render() on state changes, same shape as
 // components/kronos/setlist-editor-comment-and-font.js's
 // createSetlistCommentEditor(). "<kronos-envelope>" is a naming convention

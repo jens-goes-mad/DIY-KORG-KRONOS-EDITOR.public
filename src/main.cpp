@@ -616,13 +616,18 @@ int main(int argc, char** argv) {
 #endif
         options.enableDebugMode = kEnableWebViewDebug;
 
-        options.fetchResource = [resourceDir, entryHtml](const std::string& path)
+        options.fetchResource = [resourceDir, entryHtml, frontendDir](const std::string& path)
             -> std::optional<choc::ui::WebView::Options::Resource> {
 #ifdef EDITOR_HAS_PRIVATE_MODULE
             if (auto resource = fetchPrivateEditorResource(path)) return resource;
 #endif
             std::string relative = (path.empty() || path == "/") ? entryHtml : path;
-            return loadFrontendResource(relative, resourceDir);
+            if (auto resource = loadFrontendResource(relative, resourceDir)) return resource;
+            // A window with its own frontend folder (an add-on's) still gets
+            // this frontend's shared files, e.g. modal-card.js -- as a Release
+            // build's embedded lookup already does (public table first).
+            if (resourceDir != frontendDir) return loadFrontendResource(relative, frontendDir);
+            return std::nullopt;
         };
 
         options.webviewIsReady = [&bridge, &ctx, extraBindings, rawInstance, &createEditorWindow, frontendDir,
