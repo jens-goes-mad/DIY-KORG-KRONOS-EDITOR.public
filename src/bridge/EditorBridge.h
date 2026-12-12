@@ -577,6 +577,10 @@ public:
     // (pane-combi-editor.js's buildCombiDetailRow()) the same data.
     static choc::value::Value combiToValue(const kronos::CombiInfo& combi);
 
+    // Raw bytes as a JS array of numbers 0..255 (what the get*RecordBytes
+    // calls return) -- public for add-ons handing record bytes to JS.
+    static choc::value::Value bytesToValue(const std::vector<uint8_t>& bytes);
+
     // NOT bound to JS: analyzeCombiCrossDatasetCopy()/applyCombiCrossDatasetCopy()
     // for a Combi that comes from outside any open dataset (an optional
     // add-on's own store), described by a PcgFile::CombiCopySource. Same

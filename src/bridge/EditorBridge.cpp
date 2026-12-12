@@ -194,11 +194,6 @@ std::vector<std::pair<int, int>> targetsArg(const choc::value::ValueView& args, 
     return result;
 }
 
-choc::value::Value bytesToValue(const std::vector<uint8_t>& bytes) {
-    return choc::value::createArray(static_cast<uint32_t>(bytes.size()),
-                                     [&](uint32_t i) { return static_cast<int32_t>(bytes[i]); });
-}
-
 // Reads args[index] as a JS array of plain numbers into std::vector<int> --
 // same shape as bytesArg() above, just without the uint8_t clamp (dataset
 // ids and bank indices both run well past 255). Empty if the argument is
@@ -341,6 +336,11 @@ choc::value::Value EditorBridge::programToValue(const kronos::ProgramInfo& progr
     // GE Number only -- pane.js's formatKarmaGe() names it.
     v.setMember("karmaGe", program.karmaGe);
     return v;
+}
+
+choc::value::Value EditorBridge::bytesToValue(const std::vector<uint8_t>& bytes) {
+    return choc::value::createArray(static_cast<uint32_t>(bytes.size()),
+                                     [&](uint32_t i) { return static_cast<int32_t>(bytes[i]); });
 }
 
 choc::value::Value EditorBridge::combiToValue(const kronos::CombiInfo& combi) {
