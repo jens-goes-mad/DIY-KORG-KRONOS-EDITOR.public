@@ -227,6 +227,23 @@ int countAt(const std::vector<std::vector<int>>& counts, int bank, int number) {
     return counts[bank][number];
 }
 
+// The reference counters every Program listing carries (listPrograms(),
+// findDuplicatePrograms()) -- one shape, one meaning (2026-12-12; the
+// duplicates used to call them setlistUsageCount/combiUsageCount*):
+//   setlistReferenceCount         Set List slots playing this Program
+//   combiReferenceCountAvailable  false for a bank without a confirmed Timbre code
+//   combiReferenceCount           COMBIS using it (each once, see
+//                                 PcgFile::combiUsageCounts()); 0 if unavailable
+// `setlistCounts`/`combiCounts` are the whole-file tables, built once per call.
+void setProgramReferenceCounts(choc::value::Value& v, const kronos::ProgramInfo& program,
+                               const std::vector<std::vector<int>>& setlistCounts,
+                               const std::vector<std::vector<int>>& combiCounts) {
+    v.setMember("setlistReferenceCount", countAt(setlistCounts, program.bank, program.number));
+    const bool available = kronos::isConfirmedTimbreProgramBank(program.bank);
+    v.setMember("combiReferenceCountAvailable", available);
+    v.setMember("combiReferenceCount", available ? countAt(combiCounts, program.bank, program.number) : 0);
+}
+
 // Deliberately no fontSizeName()/timbreStatusName()/programBankTypeName()
 // here anymore (removed 2026-08-15) -- this bridge sends raw enum values
 // (static_cast<int>) for FontSize/TimbreStatus/ProgramBankType now, not
@@ -883,13 +900,9 @@ choc::value::Value EditorBridge::listPrograms(const choc::value::ValueView& args
     auto result = choc::value::createEmptyArray();
     for (const auto& program : file->programs()) {
         auto v = programToValue(program);
-        v.setMember("setlistReferenceCount", countAt(setlistCounts, program.bank, program.number));
-        // Only banks where isConfirmedTimbreProgramBank() is true have a
-        // real count -- see PcgFile::combiUsageCounts()'s doc comment for
-        // why the rest can't be computed without risking a wrong answer.
-        const bool available = kronos::isConfirmedTimbreProgramBank(program.bank);
-        v.setMember("combiReferenceCountAvailable", available);
-        v.setMember("combiReferenceCount", available ? countAt(combiCounts, program.bank, program.number) : 0);
+        // Only banks where isConfirmedTimbreProgramBank() is true have a real
+        // Combi count -- see PcgFile::combiUsageCounts()'s doc comment.
+        setProgramReferenceCounts(v, program, setlistCounts, combiCounts);
         result.addArrayElement(v);
     }
     return result;
@@ -984,18 +997,16 @@ choc::value::Value EditorBridge::findDuplicatePrograms(const choc::value::ValueV
     auto* file = fileOf(datasetId);
     if (file == nullptr) return choc::value::createEmptyArray();
 
+    // Same counters, names and whole-file tables as listPrograms().
+    const auto setlistCounts = file->setlistUsageCounts(/*isProgram=*/true);
+    const auto combiCounts = file->combiUsageCounts();
+
     auto result = choc::value::createEmptyArray();
     for (const auto& group : file->findDuplicatePrograms()) {
         auto groupValue = choc::value::createEmptyArray();
         for (const auto& program : group) {
             auto v = programToValue(program);
-            v.setMember("setlistUsageCount",
-                        static_cast<int>(file->programSetlistUsages(program.bank, program.number).size()));
-            const bool combiAvailable = kronos::isConfirmedTimbreProgramBank(program.bank);
-            v.setMember("combiUsageCountAvailable", combiAvailable);
-            v.setMember("combiUsageCount", combiAvailable
-                                                ? static_cast<int>(file->combiUsagesForProgram(program.bank, program.number).size())
-                                                : 0);
+            setProgramReferenceCounts(v, program, setlistCounts, combiCounts);
             groupValue.addArrayElement(v);
         }
         result.addArrayElement(groupValue);

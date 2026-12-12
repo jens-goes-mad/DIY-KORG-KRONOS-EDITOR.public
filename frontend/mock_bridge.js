@@ -1441,10 +1441,9 @@
     }
     const groups = Object.values(byName)
       .filter((g) => g.length >= 2)
-      // The real duplicate groups name the same counters *UsageCount, not
-      // listPrograms()'s *ReferenceCount (pane-program-editor.js reads them so).
-      .map((g) => g.map(({ setlistReferenceCount, combiReferenceCountAvailable, combiReferenceCount, ...p }) =>
-        ({ ...p, setlistUsageCount: setlistReferenceCount, combiUsageCountAvailable: combiReferenceCountAvailable, combiUsageCount: combiReferenceCount })));
+      // Members carry the same fields as listPrograms() rows, reference
+      // counters included -- same as the real bridge.
+      .map((g) => g.map((p) => ({ ...p })));
     return Promise.resolve(groups);
   };
 

@@ -362,7 +362,7 @@ function createProgramsPanel(
       "<thead><tr><th>Bank</th><th>Name</th><th " +
       "title=\"HD-1 or EXi -- not yet cross-checked against a real backup, see docs/external/README.md\">Type</th>" +
       "<th title=\"Set List references\">#STL</th>" +
-      "<th title=\"Combi references\">#CMB</th></tr></thead><tbody></tbody>";
+      "<th title=\"Combis using this Program (a Combi playing it in several Timbres counts once)\">#CMB</th></tr></thead><tbody></tbody>";
     appendResetAllHeaderMenu(table, () => resetAllEntries(rows));
     const tbody = table.querySelector("tbody");
 
@@ -1031,7 +1031,7 @@ function createDuplicatesPanel(
         label,
         isProgram ? programSampleKind(entry) : null,
         isProgram
-          ? ` (Combi ${entry.combiUsageCountAvailable ? `#${entry.combiUsageCount}` : "n/a"} / Set List #${entry.setlistUsageCount})`
+          ? ` (Combi ${entry.combiReferenceCountAvailable ? `#${entry.combiReferenceCount}` : "n/a"} / Set List #${entry.setlistReferenceCount})`
           : ` (Set List #${entry.setlistReferenceCount})`
       );
       navBtn.title =

@@ -62,6 +62,12 @@ run(async () => {
   const duplicates = await findDuplicatePrograms(1);
   check("findDuplicatePrograms: the one byte-identical pair",
     duplicates.map((group) => group.map((p) => [p.bank, p.number])), [[[0, 0], [0, 1]]]);
+  // One counter shape and meaning for every Program listing (2026-12-12):
+  // a duplicate-group member carries exactly its listPrograms() row's counters.
+  const counters = (p) => [p.setlistReferenceCount, p.combiReferenceCountAvailable, p.combiReferenceCount];
+  check("findDuplicatePrograms: members carry the same reference counters as listPrograms()",
+    duplicates[0].map(counters),
+    duplicates[0].map((d) => counters(programs.find((p) => p.bank === d.bank && p.number === d.number))));
 
   const internals = await getDatasetInternals(1);
   check("getDatasetInternals: top-level chunks", internals.topLevelChunks, ["DIV1", "SLS1", "PRG1", "CMB1"]);

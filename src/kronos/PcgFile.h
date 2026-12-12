@@ -560,7 +560,9 @@ public:
 
     // Combi-usage counts for every (bank, number) at once, indexed
     // `[bank][number]` -- same one-pass-instead-of-per-row idea as
-    // setlistUsageCounts(). Only populated for banks where
+    // setlistUsageCounts(). A count is the number of COMBIS using that
+    // Program (a Combi playing it in several Timbres counts once), i.e.
+    // always combiUsagesForProgram(bank, number).size(). Only populated for banks where
     // isConfirmedTimbreProgramBank() is true; every other bank has no
     // entry at all (callers must check isConfirmedTimbreProgramBank()
     // themselves to tell "zero real usages" apart from "not computed").

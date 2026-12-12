@@ -1367,6 +1367,30 @@ void testDirtyTracking() {
         }
     }
 
+    // --- combiUsageCounts() counts Combis, not Timbres (2026-12-12) ------------
+    // "Test Combi" plays INT-B 5 (raw code 1) in Timbre 1 and USER-D 7 in
+    // Timbre 2. Point Timbre 2 at INT-B 5 too: ONE Combi now uses that Program
+    // in two Timbres -- it must count once, the same as combiUsagesForProgram()
+    // lists it once (the Programs table's #CMB and the usage list agree).
+    {
+        kronos::PcgFile pcg;
+        std::string error;
+        CHECK(pcg.loadFromMemory(buildSyntheticPcgFile(), error));
+        auto bytes = pcg.combiRecordBytes(0, 0);
+        CHECK(bytes.has_value());
+        if (bytes) {
+            for (size_t i = 0; i < 3; ++i) (*bytes)[kTimbreBaseOffset + kTimbreStride + i] = (*bytes)[kTimbreBaseOffset + i];
+            CHECK(pcg.putCombiRecordBytes(0, 0, *bytes));
+            const auto counts = pcg.combiUsageCounts();
+            const int layered = counts.size() > 1 && counts[1].size() > 5 ? counts[1][5] : -1;
+            CHECK_EQ(layered, 1, "a Program layered in two Timbres of one Combi counts as ONE Combi");
+            CHECK_EQ(pcg.combiUsagesForProgram(1, 5).size(), static_cast<size_t>(1),
+                     "combiUsagesForProgram() lists that Combi once -- same number as the count");
+            const int userD = counts.size() > 9 && counts[9].size() > 7 ? counts[9][7] : 0;
+            CHECK_EQ(userD, 0, "USER-D 7, no longer played by any Timbre, counts 0");
+        }
+    }
+
     // --- putProgramRecordBytes() -----------------------------------------------
     {
         kronos::PcgFile pcg;

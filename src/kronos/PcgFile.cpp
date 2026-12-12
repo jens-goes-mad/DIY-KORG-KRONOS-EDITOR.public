@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -896,6 +897,12 @@ std::vector<CombiUsage> PcgFile::combiUsagesForProgram(int bank, int number) con
 std::vector<std::vector<int>> PcgFile::combiUsageCounts() const {
     std::vector<std::vector<int>> counts;
     for (const auto& combi : combis_) {
+        // Each Combi counts ONCE per Program it uses, however many of its
+        // Timbres play it -- the same per-Combi meaning as
+        // combiUsagesForProgram() above (2026-12-12; this used to count every
+        // Timbre reference, so a layered Program showed more "Combis" than
+        // its usage list had).
+        std::set<std::pair<int, int>> usedHere;
         for (const auto& t : combi.timbres) {
             if (t.isDefault) continue;
             // Reverse direction from combiUsagesForProgram() above -- t.rawBankCode
@@ -905,7 +912,9 @@ std::vector<std::vector<int>> PcgFile::combiUsageCounts() const {
             // ProgramInfo::bank, a file-order index).
             const int bank = programBankForConfirmedTimbreCode(t.rawBankCode);
             if (bank < 0) continue;
-            int number = t.number;
+            usedHere.insert({bank, t.number});
+        }
+        for (const auto& [bank, number] : usedHere) {
             if (bank >= static_cast<int>(counts.size())) counts.resize(bank + 1);
             if (number >= static_cast<int>(counts[bank].size())) counts[bank].resize(number + 1, 0);
             counts[bank][number]++;

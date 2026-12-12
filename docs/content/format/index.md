@@ -1169,7 +1169,9 @@ USER-D is file-order index 9, but Timbre code 20). `PcgFile.cpp`'s
 `kConfirmedTimbreBanks` table pairs each confirmed code with its file-order
 index so Combi-usage counting (`combiUsagesForProgram()`/
 `combiUsageCounts()`, backing the Programs table's `#CMB` column, the
-Program usage panel, and Duplicates' per-copy reference counts) can
+Program usage panel, and Duplicates' per-copy reference counts -- all of
+them count *Combis*: a Combi playing the Program in several Timbres counts
+once, since 2026-12-12) can
 translate between the two and cover all 20 confirmed banks correctly, not
 just the INT-A..D range where the numbers happen to match (fixed
 2026-08-08 -- previously only INT-A..D actually fed into usage counting,

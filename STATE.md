@@ -3057,7 +3057,19 @@ by which repo the eventual work would actually land in. Created 2026-09-22.
   ProgramInfo has two shapes: listPrograms() says setlistReferenceCount/
   combiReferenceCount(Available), findDuplicatePrograms() says
   setlistUsageCount/combiUsageCount(Available) for the same counters --
-  not changed, for the owner; (3) CHOC's QuickJS has no BigInt. Not yet:
+  UNIFIED the same day (owner's decision): both now say
+  setlistReferenceCount/combiReferenceCount(Available), set by one helper
+  (EditorBridge.cpp's setProgramReferenceCounts(), whole-file tables built
+  once per call). Unifying exposed that the two weren't the same number:
+  the #CMB column (PcgFile::combiUsageCounts()) counted every TIMBRE
+  reference, the Duplicates panel (combiUsagesForProgram().size()) counted
+  COMBIS. Owner chose Combis: combiUsageCounts() now counts each Combi once
+  per Program, so #CMB equals the usage list's length (Set List counts
+  already agreed). C++ test (one Combi layering INT-B 5 in two Timbres ->
+  1; the old code fails it with 2), a bridge contract check that duplicate
+  members carry their listPrograms() row's counters, #CMB tooltip and
+  format doc §(Combi Timbre references) updated, mock passes the fields
+  through; (3) CHOC's QuickJS has no BigInt. Not yet:
   mock_bridge.js drift check against these real shapes; the app was BUILT
   with the templated bindings but not launched.
   **Step 2 BUILT 2026-12-12 (strict bridge arguments):** the readers in
