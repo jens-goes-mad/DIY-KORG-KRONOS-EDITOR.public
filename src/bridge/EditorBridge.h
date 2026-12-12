@@ -179,10 +179,6 @@ public:
     // error}. See PcgFile::resetSetlistSlots() -- Reset entry (one slot) and
     // Reset entries (the filtered rows) both go through this one call.
     choc::value::Value resetSetlistEntries(const choc::value::ValueView& args);
-    // [datasetId, setlistIndex, at, name] -> {ok, moved} or {ok:false,
-    // error}. See PcgFile::insertSetlistSlot() -- the row menu's "Insert SET
-    // BREAK before…" / "Insert GIG before…".
-    choc::value::Value insertSetlistEntry(const choc::value::ValueView& args);
 
     // [datasetId, setlistIndex, ascending] -> {ok} or {ok:false, error}.
     // Physically reorders every one of a Set List's 128 slots into

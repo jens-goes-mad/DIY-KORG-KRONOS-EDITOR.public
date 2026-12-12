@@ -3113,9 +3113,13 @@ by which repo the eventual work would actually land in. Created 2026-09-22.
   separator (line ~1404) is now the `\u0000` escape -- same string, but the
   file is text again (CHOC and grep treated it as binary). 29 checks + SKIPs;
   negative control (mock drops `transpose`, adds a field) -> both reported,
-  exit 1. Also noticed: `insertSetlistEntry` is bound but nothing in either
-  frontend calls it (its doc comment names a row-menu action that doesn't
-  exist) -- left as is, for the owner.
+  exit 1. Also noticed: `insertSetlistEntry` was bound but nothing in either
+  frontend ever called it (added in 682dfe0 for an "Insert SET BREAK/GIG
+  before…" row-menu action that was never built) -- the binding and its
+  EditorBridge wrapper were REMOVED the same day (owner's decision).
+  PcgFile::insertSetlistSlot() stays (no caller, no test yet): the private
+  module's Library RFC plans its drop-insert on it; its doc comment now
+  says so.
   **Same day, the 8 UI-called functions MOCKED** (owner's request):
   findDuplicateProgramsAcrossDatasets, findDivergentProgramsAcrossDatasets,
   findProgramDifferencesAcrossDatasets, findDivergentCombisAcrossDatasets

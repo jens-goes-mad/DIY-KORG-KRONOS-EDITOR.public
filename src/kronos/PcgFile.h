@@ -1394,8 +1394,11 @@ public:
     // any slot index is out of range.
     bool resetSetlistSlots(int setlistIndex, const std::vector<int>& slots, const std::string& name);
 
-    // "Insert SET BREAK before…" / "Insert GIG before…" (Setlist row menu):
-    // makes room at slot `at` by moving the songs from `at` down to the next
+    // Built for an "Insert SET BREAK/GIG before…" Setlist row-menu action that
+    // was never wired up (its unused JS binding, insertSetlistEntry, was
+    // removed 2026-12-12); kept for the planned Library drop-insert (private
+    // module's Library RFC). No caller yet.
+    // Makes room at slot `at` by moving the songs from `at` down to the next
     // empty slot (looksLikeEmptySetlistName()) one position down -- that
     // empty slot is used up, every slot after it keeps its number -- then
     // resets `at` to a blank slot named `name` (resetSetlistSlots()). A Set

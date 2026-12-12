@@ -17,9 +17,10 @@ import { check, run } from "./bridge-test-kit.js";
 // Bound in the real bridge, not mocked -- none of them called by the UI in
 // plain-browser mode: openFile is native-only (startup files, scenes), the
 // others are unused by any frontend (2026-12-12; the 8 the UI does call were
-// mocked the same day). A new real function fails this test until it's
-// mocked or listed here -- deliberately, either way.
-const KNOWN_UNMOCKED = ["getProgramRecordBytes", "insertSetlistEntry", "openFile", "putProgramRecordBytes", "saveFileAs"];
+// mocked the same day, the unused insertSetlistEntry binding removed). A new
+// real function fails this test until it's mocked or listed here --
+// deliberately, either way.
+const KNOWN_UNMOCKED = ["getProgramRecordBytes", "openFile", "putProgramRecordBytes", "saveFileAs"];
 // Mocked though not bound here: the private module's own binding.
 const KNOWN_MOCK_ONLY = ["openSgx2EditorWindow"];
 
