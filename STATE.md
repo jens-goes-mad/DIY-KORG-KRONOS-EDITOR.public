@@ -3140,9 +3140,16 @@ by which repo the eventual work would actually land in. Created 2026-09-22.
   change, resolve makes the divergence disappear on both sides, a move
   repoints all 3 Set List refs of the 2 shifted Programs). Not checked: the
   mock in a real browser page (it runs here from its source in QuickJS, the
-  pane.js helpers stubbed). Existing older mock loops that repoint Program
-  refs (swapProgram/resolveDuplicateProgram/compactProgramBank) are near
-  copies of repointProgramReferences() -- not refactored, for the owner.
+  pane.js helpers stubbed). The older mock loops repointing Program refs
+  (swapProgram/resolveDuplicateProgram/compactProgramBank) were merged into
+  repointProgramReferences() the same day (owner's request) -- now the one
+  place; it also moves each referrer at most once. That fixed a real mock
+  bug: compactProgramBank() rewrote references to numbers its bank doesn't
+  hold to `undefined` (48 of 92 refs broke, 50 "repointed" for 1 moved
+  Program; now 0 broken, 10 repointed). swap/resolve counts unchanged
+  (10/5). The drift test now also compares these three with the real bridge
+  and checks every mock Program reference keeps an integer number -- run
+  against the old mock, exactly that check fails (48).
   Original RFC text, project owner's framing: "harden our application layer of
   CHOC and JS by QuickJS". Read here as: use CHOC's own QuickJS engine
   (`choc/javascript/`, upstream, same commit we vendor) as a HEADLESS JS

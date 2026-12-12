@@ -718,14 +718,10 @@
   };
 
   // Mirrors PcgFile::swapPrograms() -- see its own doc comment in
-  // PcgFile.h. Same-dataset only (unlike copyProgram() above). Single pass
-  // over dataset.songs/each Combi's timbres checking both original
-  // positions at once, same reasoning as swapCombis()'s own mock just
-  // below -- two sequential repoint passes would immediately undo each
-  // other. A Combi Timbre's rawBankCode is treated as directly equal to a
-  // Program's own `bank`, same mock simplification
-  // resolveDuplicateProgram() above already uses (no real
-  // kConfirmedTimbreBanks translation table in mock mode).
+  // PcgFile.h. Same-dataset only (unlike copyProgram() above). Both
+  // directions go to repointProgramReferences() in ONE call, which collects
+  // every referrer before rewriting any -- two sequential repoint passes
+  // would immediately undo each other (same reasoning as swapCombis()).
   window.swapProgram = (datasetId, bankA, numberA, bankB, numberB) => {
     const dataset = datasets[datasetId];
     if (!dataset) return fail(`Dataset ${datasetId} has no file loaded`);
@@ -761,40 +757,13 @@
     Object.assign(a, bContent);
     Object.assign(b, aContent);
 
-    let setlistRefsRepointed = 0;
-    for (const setlistIndex of Object.keys(dataset.songs)) {
-      for (const song of dataset.songs[setlistIndex]) {
-        if (!song.isProgram) continue;
-        if (song.bank === bankA && song.number === numberA) {
-          song.bank = bankB;
-          song.number = numberB;
-          setlistRefsRepointed++;
-        } else if (song.bank === bankB && song.number === numberB) {
-          song.bank = bankA;
-          song.number = numberA;
-          setlistRefsRepointed++;
-        }
-      }
-    }
-
-    let combiRefsRepointed = 0;
-    for (const combi of dataset.combis) {
-      for (const t of combi.timbres) {
-        if (t.isDefault) continue;
-        if (t.rawBankCode === bankA && t.number === numberA) {
-          t.rawBankCode = bankB;
-          t.number = numberB;
-          combiRefsRepointed++;
-        } else if (t.rawBankCode === bankB && t.number === numberB) {
-          t.rawBankCode = bankA;
-          t.number = numberA;
-          combiRefsRepointed++;
-        }
-      }
-    }
+    const refs = repointProgramReferences(dataset, [
+      { bank: bankA, number: numberA, toBank: bankB, toNumber: numberB },
+      { bank: bankB, number: numberB, toBank: bankA, toNumber: numberA },
+    ]);
 
     markEdited(dataset);
-    return ok({ setlistRefsRepointed, combiRefsRepointed, combiRefsSkipped: 0 });
+    return ok({ setlistRefsRepointed: refs.setlist, combiRefsRepointed: refs.combi, combiRefsSkipped: 0 });
   };
 
   // Mirrors PcgFile::resolveDuplicates() -- see its own doc comment in
@@ -839,41 +808,22 @@
     }
 
     let clearedPrograms = 0;
-    let setlistRefsRepointed = 0;
-    let combiRefsRepointed = 0;
-
-    for (const dup of duplicates) {
-      if (requireByteExactMatch) {
+    if (requireByteExactMatch) {
+      for (const dup of duplicates) {
         dup.name = dup.bankType === 0 ? "Init Program" : "Init EXi Program";  // kronos::ProgramBankType::Hd1 = 0
         clearedPrograms++;
       }
-      // requireByteExactMatch=false: dup's own content is deliberately left
-      // exactly as-is -- see this function's own doc comment above.
-
-      for (const setlistIndex of Object.keys(dataset.songs)) {
-        for (const song of dataset.songs[setlistIndex]) {
-          if (!song.isProgram || song.bank !== dup.bank || song.number !== dup.number) continue;
-          song.bank = bank;
-          song.number = number;
-          setlistRefsRepointed++;
-        }
-      }
-
-      for (const combi of dataset.combis) {
-        for (const t of combi.timbres) {
-          if (t.isDefault || t.rawBankCode !== dup.bank || t.number !== dup.number) continue;
-          t.rawBankCode = bank;
-          t.number = number;
-          combiRefsRepointed++;
-        }
-      }
     }
+    // requireByteExactMatch=false: each dup's own content is deliberately
+    // left exactly as-is -- see this function's own doc comment above.
+    const refs = repointProgramReferences(
+      dataset, duplicates.map((dup) => ({ bank: dup.bank, number: dup.number, toBank: bank, toNumber: number })));
 
     // Was `clearedPrograms > 0` only -- missed marking the dataset dirty
     // when requireByteExactMatch=false clears nothing but still repoints
     // real references (found while adding that mode, 2026-08-25).
-    if (clearedPrograms > 0 || setlistRefsRepointed > 0 || combiRefsRepointed > 0) markEdited(dataset);
-    return ok({ clearedPrograms, setlistRefsRepointed, combiRefsRepointed, combiRefsSkipped: 0 });
+    if (clearedPrograms > 0 || refs.setlist > 0 || refs.combi > 0) markEdited(dataset);
+    return ok({ clearedPrograms, setlistRefsRepointed: refs.setlist, combiRefsRepointed: refs.combi, combiRefsSkipped: 0 });
   };
 
   // Mirrors PcgFile::resolveDuplicateCombis() -- same explicit `targets`
@@ -934,29 +884,16 @@
     if (inBank.length === 0) return fail("No such Program bank");
     const order = [...inBank.filter((p) => !looksLikeEmptyProgramName(p.name)), ...inBank.filter((p) => looksLikeEmptyProgramName(p.name))];
     const newNumber = new Map(order.map((p, i) => [p.number, i]));
-    let moved = 0;
-    let setlistRefsRepointed = 0;
-    let combiRefsRepointed = 0;
-    for (const p of inBank) {
-      if (newNumber.get(p.number) !== p.number && !looksLikeEmptyProgramName(p.name)) moved++;
-    }
-    for (const setlistIndex of Object.keys(dataset.songs)) {
-      for (const song of dataset.songs[setlistIndex]) {
-        if (!song.isProgram || song.bank !== bank || newNumber.get(song.number) === song.number) continue;
-        song.number = newNumber.get(song.number);
-        setlistRefsRepointed++;
-      }
-    }
-    for (const combi of dataset.combis) {
-      for (const t of combi.timbres) {
-        if (t.isDefault || t.rawBankCode !== bank || newNumber.get(t.number) === t.number) continue;
-        t.number = newNumber.get(t.number);
-        combiRefsRepointed++;
-      }
-    }
-    for (const p of inBank) p.number = newNumber.get(p.number);
+    const shifting = inBank.filter((p) => newNumber.get(p.number) !== p.number);
+    const moved = shifting.filter((p) => !looksLikeEmptyProgramName(p.name)).length;
+    // Only references to Programs that actually shift -- the earlier
+    // hand-written loop also rewrote references to numbers this bank doesn't
+    // hold (newNumber.get() -> undefined), breaking them (2026-12-12).
+    const refs = repointProgramReferences(
+      dataset, shifting.map((p) => ({ bank, number: p.number, toBank: bank, toNumber: newNumber.get(p.number) })));
+    for (const p of shifting) p.number = newNumber.get(p.number);
     if (moved > 0) markEdited(dataset);
-    return ok({ moved, setlistRefsRepointed, combiRefsRepointed });
+    return ok({ moved, setlistRefsRepointed: refs.setlist, combiRefsRepointed: refs.combi });
   };
 
   // A mock Program's "content" -- everything the mock knows about the sound
@@ -984,22 +921,29 @@
     };
   }
 
-  // Repoints every Set List slot and Combi Timbre referencing a Program
-  // (rawBankCode standing in for the Program bank, as in swapProgram()/
-  // compactProgramBank()). `moves` = [{bank, number, toBank, toNumber}]; all
-  // referrers are collected BEFORE any is rewritten, so a shifted range never
-  // re-catches what it just moved.
+  // THE one place that repoints Program references in mock mode (swap,
+  // resolve, compact, moves): every Set List slot and Combi Timbre referencing
+  // a Program (rawBankCode standing in for the Program bank) follows it.
+  // `moves` = [{bank, number, toBank, toNumber}]; all referrers are collected
+  // BEFORE any is rewritten -- so a swap's two directions or a shifted range
+  // never re-catch what was just moved -- and each referrer moves at most once.
   function repointProgramReferences(dataset, moves) {
     const pending = [];
+    const seen = new Set();
+    const add = (ref, kind, move) => {
+      if (seen.has(ref)) return;
+      seen.add(ref);
+      pending.push({ ref, kind, move });
+    };
     for (const move of moves) {
       for (const setlistIndex of Object.keys(dataset.songs)) {
         for (const song of dataset.songs[setlistIndex]) {
-          if (song.isProgram && song.bank === move.bank && song.number === move.number) pending.push({ ref: song, kind: "setlist", move });
+          if (song.isProgram && song.bank === move.bank && song.number === move.number) add(song, "setlist", move);
         }
       }
       for (const combi of dataset.combis) {
         for (const t of combi.timbres) {
-          if (!t.isDefault && t.rawBankCode === move.bank && t.number === move.number) pending.push({ ref: t, kind: "combi", move });
+          if (!t.isDefault && t.rawBankCode === move.bank && t.number === move.number) add(t, "combi", move);
         }
       }
     }

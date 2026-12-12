@@ -173,4 +173,21 @@ run(async () => {
   // can only be refused -- the refusal is what's compared.
   same("moveProgramToBank across engine types (refused)",
     await real.moveProgramToBank(1, 0, 2, 1, 1), await mock.moveProgramToBank(1, 0, 2, 1, 1));
+
+  // --- the other rearranges sharing the mock's repointProgramReferences() ---
+  same("swapProgram", await real.swapProgram(1, 0, 0, 0, 2), await mock.swapProgram(1, 0, 1, 0, 2));
+  same("compactProgramBank", await real.compactProgramBank(1, 0), await mock.compactProgramBank(1, 0));
+  same("resolveDuplicateProgram (consolidate, nothing cleared)",
+    await real.resolveDuplicateProgram(1, 0, 0, [{ bank: 0, number: 1 }], false),
+    await mock.resolveDuplicateProgram(1, 0, 2, [{ bank: 0, number: 3 }], false));
+  // Every mock Program reference still names a real number after all the
+  // moves above -- the old compactProgramBank() set references to numbers its
+  // bank doesn't hold to `undefined` (48 of 92 broke; fixed 2026-12-12).
+  const mockRefs = [];
+  for (const s of await mock.listSetlists(1)) {
+    for (const e of await mock.getEntries(1, s.index)) if (e.isProgram) mockRefs.push(e.number);
+  }
+  for (const c of await mock.listCombis(1)) for (const t of c.timbres) if (!t.isDefault) mockRefs.push(t.number);
+  check("mock: every Program reference still has an integer number",
+    mockRefs.filter((n) => !Number.isInteger(n)).length, 0);
 });
