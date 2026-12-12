@@ -71,11 +71,14 @@
       paramsFound: label !== "",
       isProgram: k % 4 !== 0,
       bank: 0,
+      rawBankCode: 0,  // INT-A: raw code = file-order index for INT-A..D (PcgFile.cpp's kConfirmedTimbreBanks)
+      bankName: "",  // kronos::timbreBankName(): only name-only banks (e.g. GM) have one
       number: k,
       color: (k % 16) + 1,  // cycle through all 16 real colors (pane.js's SETLIST_COLOR_NAMES/_HEX) for visual testing
       holdTime: 5,
       volume: 127,
       fontSize: 0,  // kronos::FontSize::S -- baseline/default, matches SlotParams' own default (PcgFile.h)
+      transpose: 0,  // not tracked in mock mode (see makeFakeSlotBytes()), always decodes as 0
       comment: "",
       instrumentName: "",
     };
@@ -324,11 +327,13 @@
     const existingId = Object.keys(datasets).find((id) => datasets[id].displayName === displayName);
     if (existingId) {
       const d = datasets[existingId];
-      return ok({ datasetId: Number(existingId), displayName: d.displayName, setlistCount: d.setlists.length, alreadyOpen: true });
+      return ok({ datasetId: Number(existingId), displayName: d.displayName, setlistCount: d.setlists.length,
+                  dirty: d.dirty, editCount: d.editCount, alreadyOpen: true });
     }
     const datasetId = nextDatasetId++;
-    datasets[datasetId] = makeFakeFile(displayName);
-    return ok({ datasetId, displayName: datasets[datasetId].displayName, setlistCount: datasets[datasetId].setlists.length });
+    const d = (datasets[datasetId] = makeFakeFile(displayName));
+    // Same fields as EditorBridge::datasetResultValue().
+    return ok({ datasetId, displayName: d.displayName, setlistCount: d.setlists.length, dirty: d.dirty, editCount: d.editCount });
   };
 
   // Mirrors openFileDialog() above -- mock mode can't write a real file
@@ -1355,7 +1360,10 @@
     }
     const groups = Object.values(byName)
       .filter((g) => g.length >= 2)
-      .map((g) => g.map((p) => Object.assign({ setlistUsageCount: 0, combiUsageCountAvailable: true, combiUsageCount: 0 }, p)));
+      // The real duplicate groups name the same counters *UsageCount, not
+      // listPrograms()'s *ReferenceCount (pane-program-editor.js reads them so).
+      .map((g) => g.map(({ setlistReferenceCount, combiReferenceCountAvailable, combiReferenceCount, ...p }) =>
+        ({ ...p, setlistUsageCount: setlistReferenceCount, combiUsageCountAvailable: combiReferenceCountAvailable, combiUsageCount: combiReferenceCount })));
     return Promise.resolve(groups);
   };
 
@@ -1401,7 +1409,7 @@
     const byNameAndType = {};
     for (const e of entries) {
       if (looksEmpty(e.name)) continue;
-      const key = `${e.name} ${e.bankType ?? -1}`;
+      const key = `${e.name}\u0000${e.bankType ?? -1}`;
       (byNameAndType[key] = byNameAndType[key] || []).push(e);
     }
     const groups = [];

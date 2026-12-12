@@ -3092,6 +3092,30 @@ by which repo the eventual work would actually land in. Created 2026-09-22.
   PNGs and need the private PCG folder -- the owner's call); the private
   module's own bindings (e.g. LibraryExtension's number()) still coerce --
   out of this step's scope.
+  **mock_bridge.js drift check BUILT 2026-12-12**
+  (tests/bridge/mock-drift.bridge.test.js, in `ctest -R '^bridge'`): the
+  runner hands the test `fixtures.mockBridgeSource` and
+  `fixtures.boundFunctions` (recorded while binding); the mock runs from
+  its source with a fake `window`, so the real bindings stay put (its three
+  pane.js helpers, looksLikeEmpty*Name, are stand-ins -- pane.js needs a
+  DOM). Same calls on both, results compared by SHAPE (keys + JS types,
+  recursively); an empty list on either side is a SKIP line, not a pass.
+  Function coverage is pinned both ways: 13 real functions have no mock
+  (KNOWN_UNMOCKED in the test) -- the frontend CALLS 8 of them, so in
+  plain-browser mode the cross-dataset Find (4 calls), resolving a Combi
+  change, Reset Combi, and dragging a Program within/to a bank fail with
+  "not a function"; the mock-only one is the private openSgx2EditorWindow.
+  Drift found and FIXED in mock_bridge.js: open results lacked
+  dirty/editCount; Set List entries lacked rawBankCode/bankName/transpose
+  (now 0/""/0, the real values for a mock INT-A slot); duplicate-Program
+  members carried listPrograms()'s *ReferenceCount fields (now only the
+  real *UsageCount names, fed from them); a raw NUL byte used as a key
+  separator (line ~1404) is now the `\u0000` escape -- same string, but the
+  file is text again (CHOC and grep treated it as binary). 29 checks + SKIPs;
+  negative control (mock drops `transpose`, adds a field) -> both reported,
+  exit 1. Also noticed: `insertSetlistEntry` is bound but nothing in either
+  frontend calls it (its doc comment names a row-menu action that doesn't
+  exist) -- left as is, for the owner.
   Original RFC text, project owner's framing: "harden our application layer of
   CHOC and JS by QuickJS". Read here as: use CHOC's own QuickJS engine
   (`choc/javascript/`, upstream, same commit we vendor) as a HEADLESS JS

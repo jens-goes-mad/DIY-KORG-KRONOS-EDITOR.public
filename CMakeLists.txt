@@ -371,7 +371,8 @@ if (TARGET diy_jstest_host)
     )
     target_include_directories(bridge_contract_runner PRIVATE src tests third_party/choc)
     target_compile_definitions(bridge_contract_runner PRIVATE
-        EDITOR_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources")
+        EDITOR_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources"
+        EDITOR_FRONTEND_DIR="${CMAKE_CURRENT_SOURCE_DIR}/frontend")
     target_link_libraries(bridge_contract_runner PRIVATE diy_jstest_host)
     if (APPLE)
         target_link_libraries(bridge_contract_runner PRIVATE "-framework Cocoa")
