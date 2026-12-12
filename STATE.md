@@ -3004,8 +3004,28 @@ by which repo the eventual work would actually land in. Created 2026-09-22.
     the COMBI tab.
 
 - **RFC (2026-12-07): hardening the CHOC <-> JS application layer with QuickJS
-  (OPEN, nothing in the repo changed -- only a throwaway spike in the session
-  scratchpad).** Project owner's framing: "harden our application layer of
+  (owner's decision 2026-12-12: order 1 -> 3 -> 2, runner and adapter in
+  SHARED right away; STEP 1 BUILT 2026-12-12, see below).**
+  **Step 1 as built:** `choc/javascript/` vendored from a08bfd8
+  (CHOC_VERSION.txt); `js_test_runner` + `jstest.cmake` + README in diy-shared
+  `desktop/jstest/`; registered from the PRIVATE module's CMakeLists.txt
+  (diy-shared is only reachable there -- a public clone has no JS tests in
+  ctest) as `js:<path>` (public frontend/) and `js-private:<path>`.
+  `ctest -R '^js'`: 221 tests, 0.7 s, 220 pass. Changes vs. the RFC text below:
+  (a) "missing summary = fail" became "printed nothing = fail" (most private
+  tests print no summary line); (b) NEW rule, a printed line starting `FAIL`
+  fails the test -- ~190 private tests (every effect codec, byte-fields, knob,
+  ...) only print `FAIL -- ...` and never exit non-zero, so in ctest they'd
+  be green whatever happened; (c) `/x.js` web-root imports (library.test.js
+  -> `/modal-card.js`) resolve via WEB_ROOTS in the app's lookup order;
+  (d) `cross-dataset-results.test.js` got a `// @jstest-prelude:` line.
+  Negative controls run: FAIL line, process.exit(1), throw, missing import,
+  unhandled rejection (and a late-handled one passing), silent test, endless
+  loop (timeout), nested relative imports, exit after await, a mutated real
+  codec test. **Found on day one:** private `common/effects/wet-dry-cells.test.js`
+  fails (2 checks disagree whether the label is "Wet/Dry Mod.Source" or
+  "Wet/Dry\nMod.Source") -- committed, was invisible before; for the owner.
+  Original RFC text, project owner's framing: "harden our application layer of
   CHOC and JS by QuickJS". Read here as: use CHOC's own QuickJS engine
   (`choc/javascript/`, upstream, same commit we vendor) as a HEADLESS JS
   runtime in `ctest` -- for the frontend's tests and for the bridge contract --

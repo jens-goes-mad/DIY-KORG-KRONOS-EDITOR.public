@@ -5,6 +5,9 @@
 //   cat cross-dataset-results.js cross-dataset-results.test.js | node
 //   (no node here? JavaScriptCore works too:)
 //   cat cross-dataset-results.js cross-dataset-results.test.js > /tmp/t.js && osascript -l JavaScript /tmp/t.js
+// In ctest, js_test_runner (diy-shared desktop/jstest) does that concatenation
+// itself, from this line:
+// @jstest-prelude: cross-dataset-results.js
 // The row fixtures are the real bridge shape (EditorBridge::
 // findProgramDifferencesAcrossDatasets(): kind + both sides' bank/number, -1
 // for "no slot on this side").

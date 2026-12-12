@@ -121,7 +121,12 @@ reasoning -- this is a compressed pointer, not a replacement). Short version:
   new features right now.** Before Combi or any further component wiring: a real,
   committed C++ test target (scoped to just the format-parsing code, not the full app/
   CHOC, so it stays fast) via CMake/`ctest`, plus a headless `node`-runnable `.test.js`
-  per frontend component alongside its browser harness. Not built yet.
+  per frontend component alongside its browser harness. Both exist now: the C++
+  targets (`pcg_file_test` & co.), and since 2026-12-12 every `*.test.js` runs in
+  `ctest` too (`ctest -R '^js'`), under CHOC's QuickJS via diy-shared's
+  `desktop/jstest` -- registered by the private module, so only with it present. A
+  test fails on a `FAIL...` line, a thrown error/unhandled rejection, or printing
+  nothing; see that README. New frontend code ships with a `.test.js`.
 
 This shape is explicitly not committed to being final -- revisit it as each piece
 (Program decoder now done; chunk-based component wiring next) proves itself against

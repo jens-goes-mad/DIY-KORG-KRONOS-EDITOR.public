@@ -1,2 +1,5 @@
 a08bfd84494921700703a8433b9d1a304edfafd2 (2026-07-07)
 Vendored from https://github.com/Tracktion/choc, header-only, ISC license.
+choc/javascript/ (choc_javascript.h, choc_javascript_QuickJS.h -- QuickJS, MIT)
+added 2026-12-12 from the SAME commit, for the test-only js_test_runner
+(diy-shared desktop/jstest); never compiled into kronos_editor.
