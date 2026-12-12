@@ -126,7 +126,10 @@ reasoning -- this is a compressed pointer, not a replacement). Short version:
   `ctest` too (`ctest -R '^js'`), under CHOC's QuickJS via diy-shared's
   `desktop/jstest` -- registered by the private module, so only with it present. A
   test fails on a `FAIL...` line, a thrown error/unhandled rejection, or printing
-  nothing; see that README. New frontend code ships with a `.test.js`.
+  nothing; see that README. New frontend code ships with a `.test.js`. The bridge
+  itself is tested from JS too (`tests/bridge/*.bridge.test.js`, `ctest -R
+  '^bridge'`): the real EditorBridge, bound by the same `bindEditorBridgeFunctions()`
+  list the app uses -- a new or changed bridge method gets a contract check there.
 
 This shape is explicitly not committed to being final -- revisit it as each piece
 (Program decoder now done; chunk-based component wiring next) proves itself against

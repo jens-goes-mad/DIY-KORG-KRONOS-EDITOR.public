@@ -3024,7 +3024,42 @@ by which repo the eventual work would actually land in. Created 2026-09-22.
   loop (timeout), nested relative imports, exit after await, a mutated real
   codec test. **Found on day one:** private `common/effects/wet-dry-cells.test.js`
   fails (2 checks disagree whether the label is "Wet/Dry Mod.Source" or
-  "Wet/Dry\nMod.Source") -- committed, was invisible before; for the owner.
+  "Wet/Dry\nMod.Source") -- committed, was invisible before. Owner, same
+  day: the "\n" is deliberate, set per component to shorten/align labels
+  (e205828 put the unipolar label on one line, kept the bipolar wrapped) --
+  so the TEST was stale; fixed (label checked per variant, rest compared).
+  **Step 3 BUILT 2026-12-12 (bridge contract tests, `ctest -R '^bridge'`):**
+  `bindEditorBridgeFunctions()` moved verbatim from main.cpp into
+  src/bridge/EditorBridgeBindings.h, templated over the binder (app: the
+  WebView; tests: diy-shared's `WebViewBinder`, which mirrors CHOC's JS
+  side -- JSON {fn, params}, promise, native call after the caller
+  continues, message-less reject). tests/bridge_contract_runner.cpp = fresh
+  EditorBridge per test file + `fixtures.syntheticPcg` (written from
+  tests/SyntheticPcg.{h,cpp} -- buildSyntheticPcgFile() and helpers moved
+  out of pcg_file_test.cpp unchanged, now shared) + `fixtures.scratchDir`;
+  the 3 UI-opening bindings (open/save dialog, openHtmlInBrowser) are
+  stubbed {ok:false}. Target in the public CMakeLists.txt, guarded on
+  `TARGET diy_jstest_host` (only with the private module). diy-shared's
+  runner split into JsTestHost (library, the one QuickJS TU) + plain main,
+  plus `--require-exit` (exit 4: an await that never settled). Tests in
+  tests/bridge/: datasets (29 checks: open/reopen/missing, list shapes,
+  decoded Set List params, raw record reads, library views, errors, stubs),
+  writes (22: six refused writes leave bytes/dirty/editCount untouched; an
+  accepted write reads back, shows in getEntries, dirties; saveFileAs
+  clears dirty and the saved file reopens byte-identical), arguments (5
+  checks + 12 `gap()`s pinning today's coercions, measured through the real
+  JSON path: "1"/1.9/true/-0.5 as indices, bytes 300->44, -1->255, "7"->7,
+  12.7->12, null->0 all {ok:true}; string bank/number reach real slots for
+  reads AND writes -- step 2 must flip each gap deliberately). Controls:
+  changed gap -> FAIL with a hint, hung await -> exit 4, contract break ->
+  FAIL. Found on the way: (1) a Uint8Array argument arrives as a JSON
+  object and every put refuses it -- callers must Array.from(); (2)
+  ProgramInfo has two shapes: listPrograms() says setlistReferenceCount/
+  combiReferenceCount(Available), findDuplicatePrograms() says
+  setlistUsageCount/combiUsageCount(Available) for the same counters --
+  not changed, for the owner; (3) CHOC's QuickJS has no BigInt. Not yet:
+  mock_bridge.js drift check against these real shapes; the app was BUILT
+  with the templated bindings but not launched.
   Original RFC text, project owner's framing: "harden our application layer of
   CHOC and JS by QuickJS". Read here as: use CHOC's own QuickJS engine
   (`choc/javascript/`, upstream, same commit we vendor) as a HEADLESS JS

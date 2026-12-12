@@ -305,6 +305,7 @@ enable_testing()
 
 add_executable(pcg_file_test
     tests/pcg_file_test.cpp
+    tests/SyntheticPcg.cpp
     src/kronos/PcgFile.cpp
     src/kronos/ProgramDecoder.cpp
     src/kronos/CombiDecoder.cpp
@@ -350,6 +351,35 @@ add_executable(scene_script_test
 )
 target_include_directories(scene_script_test PRIVATE src third_party/choc)
 add_test(NAME scene_script_test COMMAND scene_script_test)
+
+# Bridge contract tests (tests/bridge/*.bridge.test.js, ctest -R '^bridge'):
+# JS calling the REAL EditorBridge through the same bindEditorBridgeFunctions()
+# list the app uses, under QuickJS instead of a WebView -- see
+# tests/bridge_contract_runner.cpp. Needs the headless JS test host
+# (diy_jstest_host), which only exists when the optional private module
+# brought it in; without it this is skipped, like the private module itself.
+if (TARGET diy_jstest_host)
+    add_executable(bridge_contract_runner
+        tests/bridge_contract_runner.cpp
+        tests/SyntheticPcg.cpp
+        src/bridge/EditorBridge.cpp
+        src/platform/NativeFileDialog.cpp
+        src/platform/OpenInBrowser.cpp
+        src/kronos/PcgFile.cpp
+        src/kronos/ProgramDecoder.cpp
+        src/kronos/CombiDecoder.cpp
+    )
+    target_include_directories(bridge_contract_runner PRIVATE src tests third_party/choc)
+    target_compile_definitions(bridge_contract_runner PRIVATE
+        EDITOR_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources")
+    target_link_libraries(bridge_contract_runner PRIVATE diy_jstest_host)
+    if (APPLE)
+        target_link_libraries(bridge_contract_runner PRIVATE "-framework Cocoa")
+    endif()
+    diy_js_tests(PREFIX bridge CHOC_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/choc"
+                 ROOTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/bridge" PATTERN "*.bridge.test.js"
+                 RUNNER bridge_contract_runner REQUIRE_EXIT)
+endif()
 
 # Standalone hardware-validation CLI tool, same minimal dependency set as
 # pcg_file_test above (no main.cpp/EditorBridge.cpp/CHOC) -- see
