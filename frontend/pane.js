@@ -1361,6 +1361,9 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
     showToast(`Saved to ${result.path}`);
     log(`[Pane ${paneId}] Saved to ${result.path}`);
     announceDataset(headerExtras.dataset.path);  // the file on disk may have just changed
+    // For add-ons that act on a saved file (the private library offers to
+    // write the sample banks its Programs need next to it).
+    window.dispatchEvent(new CustomEvent("dataset-saved", { detail: { datasetId: currentDatasetId, path: result.path } }));
   });
 
   // An add-on view (registerPaneView(), datasets.js) takes the pane's
