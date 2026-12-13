@@ -1084,7 +1084,8 @@ td.has-comment {
   /* No top padding: the sticky table header (top: 0) sits at the scroll
      area's top edge -- with padding there, scrolled rows showed in the gap
      above it. No side padding either (owner, 2026-12-13): the rows reach
-     the border, as the Set List's do; the Duplicates panel pads itself. */
+     the border, as the Set List's do -- the Duplicates panel's sub-tabs and
+     table too. */
   padding: 0 0 8px;
 }
 
@@ -1287,7 +1288,6 @@ td.has-comment {
    not change their sizing. */
 .lib-panel[data-panel="duplicates"] {
   height: 100%;
-  padding: 0 8px;  /* .library-body has no side padding any more */
 }
 
 .duplicates-body {
