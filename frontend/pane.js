@@ -95,6 +95,15 @@ function exiEngineName(algorithmType) {
   return EXI_ALGORITHM_NAMES[algorithmType] ?? String(algorithmType);
 }
 
+// A Program's Type text -- "HD-1", or "EXi (AL-1)" with its EXi engine --
+// for anything carrying ProgramInfo's bankType / exiAlgorithmType: a
+// dataset's Programs table and the library's (2026-12-13, one definition).
+function programTypeLabel(p) {
+  if (p.bankType === 1 && p.exiAlgorithmType != null)
+    return `${programBankTypeName(p.bankType)} (${exiEngineName(p.exiAlgorithmType)})`;
+  return p.bankType != null ? programBankTypeName(p.bankType) : "";
+}
+
 // Mirrors PcgFile.cpp's looksLikeEmptyCombiName() -- case-insensitive
 // substring match, catching both Korg's own literal "Init Combi" and this
 // app's own vacated-slot rename ("- Init Combi -", see
@@ -606,10 +615,11 @@ function createLibraryPanels(
   // Program filter, every control inside it): section.js's collapsible box,
   // titled after the tab, holding the toolbar and the bank buttons.
   const filterBox = createSection(document, "Program filter", { storageKey: "pane-filter" });
-  filterBox.box.classList.add("pane-filter-box");
+  filterBox.box.classList.add("filter-box");
   filterBox.body.append(root.querySelector(".library-toolbar"), root.querySelector(".bank-filter-area"));
   root.prepend(filterBox.box);
-  const FILTER_TITLES = { programs: "Program filter", combis: "Combi filter", duplicates: "Duplicate filter" };
+  const FILTER_TITLES = { programs: "Program filter", combis: "Combi filter" };
+  const toolbar = root.querySelector(".library-toolbar");
 
   const filterInput = root.querySelector(".library-filter");
   // The outer per-category divs -- used only for show/hide (showPanel()).
@@ -773,7 +783,16 @@ function createLibraryPanels(
   // category button is clicked -- name is "programs"|"combis"|"duplicates".
   function showPanel(name) {
     currentTab = name;
-    filterBox.head.textContent = FILTER_TITLES[name] || "Filter";
+    // Duplicates gets no box (owner, 2026-12-13): its search field stands on
+    // its own above the panel; Programs/Combis put it back into the box.
+    const boxed = name !== "duplicates";
+    filterBox.box.hidden = !boxed;
+    if (boxed) {
+      filterBox.head.textContent = FILTER_TITLES[name];
+      if (toolbar.parentNode !== filterBox.body) filterBox.body.prepend(toolbar);
+    } else if (toolbar.parentNode === filterBox.body) {
+      filterBox.box.after(toolbar);
+    }
     Object.entries(panels).forEach(([panelName, el]) => {
       el.hidden = panelName !== currentTab;
     });

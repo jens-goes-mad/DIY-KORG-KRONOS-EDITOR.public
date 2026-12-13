@@ -384,7 +384,7 @@ function createProgramsPanel(
         const typeBtn = document.createElement("button");
         typeBtn.type = "button";
         typeBtn.className = "button is-small is-link is-light sgx2-open-button";
-        typeBtn.textContent = `${programBankTypeName(p.bankType)} (${exiEngineName(p.exiAlgorithmType)})`;
+        typeBtn.textContent = programTypeLabel(p);
         typeBtn.title = "Open the SGX-2 editor for this Program (experimental)";
         // Row click (below) toggles the Set List/Combi usage expansion --
         // this button does something else entirely, so it must not also
@@ -395,15 +395,7 @@ function createProgramsPanel(
         });
         typeTd.appendChild(typeBtn);
       } else {
-        setLabelWithSampleIcon(
-          typeTd,
-          p.bankType === 1 && p.exiAlgorithmType != null
-            ? `${programBankTypeName(p.bankType)} (${exiEngineName(p.exiAlgorithmType)})`
-            : p.bankType != null
-              ? programBankTypeName(p.bankType)
-              : "",
-          programSampleKind(p)
-        );
+        setLabelWithSampleIcon(typeTd, programTypeLabel(p), programSampleKind(p));
       }
       // Row's own "more actions" menu (currently just Reset entry) -- a
       // real, always-visible column at the far right (2026-09-04, moved out

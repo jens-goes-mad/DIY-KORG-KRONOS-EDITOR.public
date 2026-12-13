@@ -364,6 +364,13 @@ body {
   flex-wrap: wrap;
 }
 
+/* No gap between the tabs and the controls below them (owner, 2026-12-13,
+   "similar to the Library"): Bulma's `.tabs:not(:last-child)` keeps 1.5rem
+   under the tabs; the pane's own 8px flex gap is spacing enough. */
+.tabs.pane-category-tabs:not(:last-child) {
+  margin-bottom: 0;
+}
+
 /* The active category tab (Setlist/Programs/Combis/Duplicates/Internals) --
    Bulma's own `.tabs.is-boxed` active state has no color accent at all by
    default (background/border both neutral, border-bottom-color literally
@@ -1081,17 +1088,22 @@ td.has-comment {
   padding: 0 0 8px;
 }
 
-/* Programs/Combis filter box (pane.js, section.js/section.css): tighter
-   than an editor section, and no gap to the table below. Its last rows
-   (bank buttons) keep no trailing margin inside the box. */
-.pane-filter-box.sgx2-sec {
+/* A list's filter box (section.js/section.css) -- the dataset panes'
+   Programs/Combis box (pane.js) and the library's Program filter
+   (library-tags.js) alike (owner, 2026-12-13: one padding for both):
+   tighter than an editor section. The bank buttons keep no trailing
+   margin inside the box. */
+.filter-box.sgx2-sec {
   margin-bottom: 4px !important;
   padding: 6px 8px !important;
 }
-.pane-filter-box .bank-filter-row {
+.filter-box.sgx2-sec[hidden] {
+  display: none;
+}
+.filter-box .bank-filter-row {
   margin-bottom: 0;
 }
-.pane-filter-box .library-toolbar {
+.filter-box .library-toolbar {
   margin-bottom: 8px;
 }
 
