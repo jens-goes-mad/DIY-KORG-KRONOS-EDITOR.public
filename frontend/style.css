@@ -1076,8 +1076,23 @@ td.has-comment {
   border-radius: 4px;
   /* No top padding: the sticky table header (top: 0) sits at the scroll
      area's top edge -- with padding there, scrolled rows showed in the gap
-     above it. */
-  padding: 0 8px 8px;
+     above it. No side padding either (owner, 2026-12-13): the rows reach
+     the border, as the Set List's do; the Duplicates panel pads itself. */
+  padding: 0 0 8px;
+}
+
+/* Programs/Combis filter box (pane.js, section.js/section.css): tighter
+   than an editor section, and no gap to the table below. Its last rows
+   (bank buttons) keep no trailing margin inside the box. */
+.pane-filter-box.sgx2-sec {
+  margin-bottom: 4px !important;
+  padding: 6px 8px !important;
+}
+.pane-filter-box .bank-filter-row {
+  margin-bottom: 0;
+}
+.pane-filter-box .library-toolbar {
+  margin-bottom: 8px;
 }
 
 .usage-heading {
@@ -1260,6 +1275,7 @@ td.has-comment {
    not change their sizing. */
 .lib-panel[data-panel="duplicates"] {
   height: 100%;
+  padding: 0 8px;  /* .library-body has no side padding any more */
 }
 
 .duplicates-body {

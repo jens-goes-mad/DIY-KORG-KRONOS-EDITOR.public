@@ -943,7 +943,10 @@ multisample fields that are not decoded.
 flag; `00..00` and `00..01` are reserved invalid; ROM, "Smp: Old RAM" and EXs1-126 use the fixed
 legacy form `4b4f5247-0000-0000-0000-00004d5300nn` (`KORG` ... `MS`, bank number in bits 1-7 of
 `nn`: 0 ROM, 1 Old RAM, 2 EXs1, ...). **Every other UUID is generated** -- "EXs127 and above and
-all user banks", which the UUID alone cannot tell apart. Real distribution (both files, every
+all user banks", which the UUID alone cannot tell apart. The app therefore lists the EXs127+
+libraries whose own Korg `.KSC` is at hand by that ID (`kronos::knownKorgSampleBanks()`, so far
+EXs272 "KApro Showcase", `fb8e96d4-cef2-4d42-a1df-4c2537cf0cb6` from its `#>uuid:` line) and
+counts them as Korg EXs; every other generated UUID counts as a user bank. Real distribution (both files, every
 non-Off Multisample zone): mostly ROM, EXs1-18 and Old RAM; generated UUIDs only on the
 user-sampled Programs, and in the Narf file those are exactly `SGC SAMPLES.KSC`'s own UUID.
 
@@ -1648,7 +1651,8 @@ Recorded here for later, even though nothing below is wired into
 16. **Sample-bank references (§5.8), open points (2026-09-28):** what a
     Wave Sequence zone's UUID field means (such zones are skipped); a
     generated bank UUID can be EXs127+ *or* a user bank, which the UUID
-    alone cannot tell apart (Korg's SysEx doc); (answered 2026-12-09: a
+    alone cannot tell apart (Korg's SysEx doc) -- EXs127+ libraries are
+    recognized only when listed (§5.8, EXs272 so far); (answered 2026-12-09: a
     user bank's UUID stays the same across reloads and units, §5.8); Drum Kit sample references
     (`DKT1`, see #5) and EXi MOD-7's bit-packed `[PCM]` multisample fields
     are not decoded, so Drums-mode and MOD-7 Programs are never flagged.

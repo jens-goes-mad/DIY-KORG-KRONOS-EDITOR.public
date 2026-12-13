@@ -602,6 +602,15 @@ function createLibraryPanels(
     </div>
   `;
 
+  // The filter box (2026-12-13, owner: the same box as the Library's
+  // Program filter, every control inside it): section.js's collapsible box,
+  // titled after the tab, holding the toolbar and the bank buttons.
+  const filterBox = createSection(document, "Program filter", { storageKey: "pane-filter" });
+  filterBox.box.classList.add("pane-filter-box");
+  filterBox.body.append(root.querySelector(".library-toolbar"), root.querySelector(".bank-filter-area"));
+  root.prepend(filterBox.box);
+  const FILTER_TITLES = { programs: "Program filter", combis: "Combi filter", duplicates: "Duplicate filter" };
+
   const filterInput = root.querySelector(".library-filter");
   // The outer per-category divs -- used only for show/hide (showPanel()).
   const panels = {
@@ -764,6 +773,7 @@ function createLibraryPanels(
   // category button is clicked -- name is "programs"|"combis"|"duplicates".
   function showPanel(name) {
     currentTab = name;
+    filterBox.head.textContent = FILTER_TITLES[name] || "Filter";
     Object.entries(panels).forEach(([panelName, el]) => {
       el.hidden = panelName !== currentTab;
     });

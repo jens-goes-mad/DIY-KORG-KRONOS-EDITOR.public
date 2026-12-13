@@ -136,6 +136,19 @@ void testMultisampleBankReferences() {
     CHECK_EQ(withUuid(kOsc1, 1, oldRam, 0), std::string("U"), "Single: Smp: Old RAM (Sampling-mode memory) = user samples");
     CHECK_EQ(withUuid(kOsc1, 1, exs1, 0), std::string("E"), "Single: an EXs1 bank = Korg EXs samples");
     CHECK_EQ(withUuid(kOsc1, 1, exs126Stereo, 0), std::string("E"), "Single: EXs126 stereo = Korg EXs samples");
+    {
+        // EXs272 "KApro Showcase": a Generated ID from Korg's own .KSC -- a
+        // listed Korg library, not a user bank (mono and stereo flag alike).
+        uint8_t exs272[16] = {0xfb, 0x8e, 0x96, 0xd4, 0xce, 0xf2, 0x4d, 0x42,
+                              0xa1, 0xdf, 0x4c, 0x25, 0x37, 0xcf, 0x0c, 0xb6};
+        CHECK(kronos::classifyMultisampleBankUuid(exs272) == MultisampleBankKind::Generated);
+        CHECK_EQ(withUuid(kOsc1, 1, exs272, 0), std::string("E"), "Single: EXs272 (listed Korg library) = Korg EXs samples");
+        exs272[15] |= 1;
+        const auto* known = kronos::findKnownKorgSampleBank(exs272);
+        CHECK(known != nullptr && known->exs == 272);
+        CHECK_EQ(withUuid(kOsc1, 1, exs272, 0), std::string("E"), "EXs272 stereo too");
+        CHECK(kronos::findKnownKorgSampleBank(sgc) == nullptr);
+    }
     CHECK_EQ(withUuid(kOsc1 + kStride, 0, sgc, 0), std::string(""), "an Off zone's leftover UUID does not count");
     CHECK_EQ(withUuid(kOsc1, 2, sgc, 0), std::string(""), "a Wave Sequence zone does not count (UUID meaning unverified)");
     CHECK_EQ(withUuid(kOsc2, 1, sgc, 0), std::string(""), "Single: stale OSC2 zone data does not count");

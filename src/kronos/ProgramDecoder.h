@@ -107,13 +107,30 @@ enum class MultisampleBankKind { Invalid, Rom, OldRam, Exs, Generated };
 
 MultisampleBankKind classifyMultisampleBankUuid(const uint8_t* uuid16);
 
+// Korg EXs libraries with a Generated bank ID (EXs127 and above): the UUID
+// alone can't tell them from user banks (see above), so they are listed by
+// the ID their own Korg .KSC writes (`#>uuid:`, stereo bit cleared -- i.e.
+// formatSampleBankUuid(uuid, true)). Only libraries whose .KSC is at hand
+// are listed (owner's decision 2026-12-10); every other Generated ID still
+// counts as a user bank. Moved here from the private library module
+// 2026-12-13 so the sample icon and the library's sample needs share it.
+struct KnownKorgSampleBank {
+    const char* bankId;
+    int exs;           // the EXs number
+    const char* name;  // the library's name
+};
+const std::vector<KnownKorgSampleBank>& knownKorgSampleBanks();
+// The listed Korg library a zone's bank UUID belongs to (either stereo
+// flag), nullptr when it isn't one.
+const KnownKorgSampleBank* findKnownKorgSampleBank(const uint8_t* uuid16);
+
 // Which kinds of sample bank an HD-1-layout Program record actually plays
 // (classifyMultisampleBankUuid() above, over every zone that sounds):
-// `user` = a Generated bank (in practice a user sample bank loaded from a
-// .KSC -- or EXs127+, indistinguishable, see above) or "Smp: Old RAM" (the
+// `user` = a Generated bank that isn't a listed Korg library (in practice a
+// user / third-party sample bank loaded from a .KSC) or "Smp: Old RAM" (the
 // instrument's own Sampling-mode memory -- user-sampled content, not a Korg
-// library); `exs` = a Korg EXs1-126 library. ROM-only -> both false. Both
-// can be true. Only meaningful for a Program in an
+// library); `exs` = a Korg EXs1-126 library or a listed EXs127+ one
+// (knownKorgSampleBanks()). ROM-only -> both false. Both can be true. Only meaningful for a Program in an
 // HD-1 bank: the EXi layout holds unrelated data at these offsets (Prog_EXi_
 // Common.txt has Step Sequence values there), so callers must check
 // ProgramInfo::bankType first. Offsets from Prog_HD-1.txt (private repo's

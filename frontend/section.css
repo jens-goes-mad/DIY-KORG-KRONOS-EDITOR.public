@@ -1,0 +1,57 @@
+/* The collapsible section box (section.js) -- shared by every window: the
+   main window links it (index.html), the control library's controls.css
+   imports it. Moved here from the private controls.css 2026-12-13 with
+   section.js. */
+
+/* every grouped section: orange outline + a genuinely visible-on-dark
+   elevation. A plain black shadow disappears on the near-black theme, so the
+   section also gets a slightly lifted background and a hairline top rim. */
+.sgx2-sec {
+  border: 1px solid darkorange !important;
+  background-color: hsl(220 6% 15%) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06) inset,
+    0 6px 16px -4px rgba(0, 0, 0, 0.85),
+    0 2px 5px rgba(0, 0, 0, 0.6) !important;
+  margin-bottom: 2rem !important;   /* uniform gap between every section */
+}
+/* The !important above (added 2026-09-12, after a first attempt at this same
+   bug -- see git history / STATE.md entry 46 -- turned out incomplete) is
+   load-bearing, not decorative: Bulma's OWN vendored rule,
+   `.box:not(:last-child) { margin-bottom: var(--bulma-block-spacing) }`
+   (vendor/bulma.min.css), has higher specificity (.box + :not() = 2 classes)
+   than a plain `.sgx2-sec { margin-bottom: 2rem }` (1 class) ever could, so
+   it silently wins -- with a SMALLER 1.5rem/24px -- on every `.sgx2-sec` box
+   that Bulma considers "not last" in its own immediate DOM parent. That
+   would be fine if a card's sections were one single sibling list, but
+   they're split across several mount containers (createSgx2Panel's own
+   mount + createExiCommonPanel's mount + createSgx2Panel's deferredMount,
+   per sgx2-editor.js's buildExi()) -- so "last child of ITS OWN mount" no
+   longer means "visually last section on the card", and Bulma's rule ends
+   up shrinking the gap after every section that ISN'T the last one within
+   whichever mount it happens to render into (previously masked by/confused
+   with a DIFFERENT, now-removed local `:last-child` override this file used
+   to carry, which is why the first attempt at this bug looked fixed but
+   wasn't). `!important` makes our own uniform 2rem win unconditionally,
+   independent of DOM position or how many mounts a card ends up split
+   across -- the only fix immune to this whole bug category recurring again
+   the next time a card's sections move to yet another mount. */
+
+/* --- collapsible section header (common/section.js) --- */
+.sgx2-sec-head {
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.sgx2-sec-head::before {
+  content: "\25be";               /* ▾ */
+  font-size: 1.5em;               /* was 0.72em -- too small to see/hit (owner, 2026-12-13) */
+  line-height: 1;
+  transition: transform 0.12s ease;
+}
+.sgx2-sec.is-collapsed .sgx2-sec-head { margin-bottom: 0; }
+.sgx2-sec.is-collapsed .sgx2-sec-head::before { transform: rotate(-90deg); }
+.sgx2-sec.is-collapsed .sgx2-sec-body { display: none; }

@@ -157,11 +157,29 @@ Hd1Multisamples hd1PlayedMultisamples(const uint8_t* record, size_t recordSize) 
     return result;
 }
 
+const std::vector<KnownKorgSampleBank>& knownKorgSampleBanks() {
+    // "EXs272 KApro Showcase.KSC" (Korg, KRONOS 2 2015 extras):
+    // `#>uuid:fb8e96d4-...`; its PRELOAD_EXs272.KSC load script has the same ID.
+    static const std::vector<KnownKorgSampleBank> banks = {
+        {"fb8e96d4-cef2-4d42-a1df-4c2537cf0cb6", 272, "KApro Showcase"},
+    };
+    return banks;
+}
+
+const KnownKorgSampleBank* findKnownKorgSampleBank(const uint8_t* uuid16) {
+    const std::string id = formatSampleBankUuid(uuid16, /*asBankId=*/true);
+    for (const auto& bank : knownKorgSampleBanks())
+        if (id == bank.bankId) return &bank;
+    return nullptr;
+}
+
 Hd1SampleSources hd1PlayedSampleSources(const uint8_t* record, size_t recordSize) {
     Hd1SampleSources sources;
     for (const auto& ms : hd1PlayedMultisamples(record, recordSize).zones) {
         switch (ms.kind) {
             case MultisampleBankKind::Generated:
+                (findKnownKorgSampleBank(ms.uuid) ? sources.exs : sources.user) = true;
+                break;
             case MultisampleBankKind::OldRam: sources.user = true; break;
             case MultisampleBankKind::Exs: sources.exs = true; break;
             default: break;
