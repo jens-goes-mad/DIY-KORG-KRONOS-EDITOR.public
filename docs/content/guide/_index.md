@@ -125,8 +125,13 @@ on two open files at once, independent of either pane -- **Duplicates** and **Di
 The **[Programs](/guide/prog)**, **[Combi](/guide/combi)**, and **Duplicates** tabs share a few
 mechanics, described once here rather than on each page separately:
 
-- **Filter by bank** using the bank-button row above the table (a None/All/Invert row
-  bulk-toggles the filter instead of clicking every bank individually).
+- **The filter box** above the table -- **Program filter** or **Combi filter** -- holds
+  every control that narrows the list: the name search, the None/All/Invert buttons, the
+  [Cross Dataset](/guide/cross-dataset) dropdown and the bank buttons. Click the box's title
+  to fold it away when you need more room for the table; the app remembers it. The
+  Duplicates tab has only the name search, without a box.
+- **Filter by bank** using the bank buttons in that box (None/All/Invert bulk-toggles them
+  instead of clicking every bank individually).
 - Expand a Program or Combi row to see which Set List slots reference it (and, for a
   Program, which Combis too).
 - Drag one Program or Combi row onto another to copy/swap/move it -- see the

@@ -38,7 +38,10 @@ by the icon) shows where that Program's samples come from:
   instrument that has those samples loaded -- worth knowing before you copy it to another
   backup.
 - **Light gray** -- it plays samples from one of **Korg's EXs expansion libraries**, which
-  have to be installed/loaded on the instrument too.
+  have to be installed/loaded on the instrument too. EXs1 to EXs126 are always recognized.
+  Korg's newer libraries (EXs127 and above) use the same kind of ID as a user sample bank,
+  so the app knows them only from a list -- so far EXs272 "KApro Showcase". Any other one
+  shows orange, like a user bank.
 - **No icon** -- built-in ROM samples only, or a non-sample engine (see below).
 
 If a Program uses both, the orange icon wins. Hover the icon for a short explanation. The

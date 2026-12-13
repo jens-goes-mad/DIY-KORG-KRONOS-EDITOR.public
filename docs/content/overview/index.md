@@ -134,21 +134,17 @@ The editor side, briefly (see the [User Guide](/guide) for the real walkthrough)
 - Save-to-file for a pane's edited dataset via a native Save dialog, keeping the file's
   checksums correct so the Kronos accepts every edit.
 
-## Beyond this repo
+## The private edition
 
-Some of the work happens in places whose source isn't public (see
-[Experimental](/experimental) for more):
+A private edition of the app adds a **library of all your sounds** across every backup
+(each sound kept once, sample banks included, drag it into any open file), a way to
+**find sounds by character** -- attack, release, filter movement, reverb, effects --
+worked out from their parameters, editors for all 185 **effects** and the **SGX-2** piano
+engine, and a **MIDI connection** to the Kronos. Next up: **sound sets** that sound
+designers can hand on with only their own samples inside. See
+[Private edition](/private-edition) for the tour -- and say hello if it would help you.
 
-- **Effects and engine editors** -- a private companion module of the app holds editors for
-  all 185 Kronos effect algorithms, the Insert Effect routing, and the SGX-2 piano engine, plus a
-  MIDI SysEx connection to a real Kronos (macOS only so far).
-- **How-to videos** -- the app can play back a scripted how-to and record its own window;
-  a separate tool then voices each step and renders a narrated video. The recording side is
-  private; the narration and rendering tool is public:
-  [DIY-AI-TOOLS](https://github.com/jens-goes-mad/DIY-AI-TOOLS.public). The first video,
-  a tour of the main window, is in the works.
-
-The public app builds and runs fully without any of it.
+The free app builds and runs fully without it.
 
 ## Contributing
 
