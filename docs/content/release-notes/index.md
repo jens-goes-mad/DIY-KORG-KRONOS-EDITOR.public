@@ -63,7 +63,7 @@ Everything since 0.1.12 -- 0.1.13 and 0.1.14 were tagged without notes of their 
 - **macOS app icon** for the downloaded app.
 
 - **Sound packs with missing banks show correctly**: a backup or sound pack can leave out
-  banks anywhere -- e.g. Narf's "Ultimate Covers" has U-AA to U-FF but no U-G. The app now
+  banks anywhere -- e.g. a commercial sound pack with U-AA to U-FF but no U-G. The app now
   reads from the file which banks it contains. Before, every bank after such a gap showed
   one bank too early (U-AA as U-G, U-FF as U-EE), its Combi bank showed as INT-A, and Combis
   seemed to point at missing or empty Programs.

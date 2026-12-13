@@ -106,7 +106,7 @@ Any `.PCG`/`.SNG` paths given as arguments are opened as datasets as soon as the
 opens once; arguments starting with `-` are ignored):
 
 ```sh
-./build/kronos_editor ../KRONOS-SOUNDS/INIT.PCG ../KRONOS-SOUNDS/K1_20260418.PCG
+./build/kronos_editor ~/Kronos/PRELOAD.PCG ~/Kronos/MyBackup.PCG
 ```
 
 The first file shows in the left pane, the second in the right; a third and later ones are

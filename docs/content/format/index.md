@@ -26,12 +26,12 @@ cross-checked against this project's own findings rather than trusted
 blindly. Field names are our own working labels, not necessarily Korg's
 internal terminology, unless stated otherwise.
 
-Two files were used throughout: a real full backup (`20210504.PCG`,
-~47.9MB) and two purpose-built test files we created
-specifically to isolate individual fields (`setlist_test.PCG`,
-`setlist_test_2.PCG`, the latter ~36MB and including full instrument-bank
-data). Anything marked **CONFIRMED** below was checked against one or more
-of these; anything else is a working hypothesis.
+The ground truth: real full backups of several Kronos units (~48MB each),
+Korg's own factory `PRELOAD.PCG`, third-party sound packs, and purpose-built
+test files created specifically to isolate individual fields (one of them
+~36MB, including full instrument-bank data). Anything marked **CONFIRMED**
+below was checked against one or more of these; anything else is a working
+hypothesis.
 
 Status legend used throughout: **CONFIRMED** (checked against real/known
 data), **assumed** (mechanically plausible, not independently verified),
@@ -224,8 +224,8 @@ PCG Tools also says OS 1.5/1.6 files carry a second copy of each checksum
 in an `INI2`/`INI3` chunk (bank's entry + 54) -- no such file at hand, and
 `save()` doesn't update it.
 
-Found the hard way: `K2_20261202.PCG` (Programs copied into U-DD/U-EE, a
-Combi into U-G 127) loaded on the Kronos with "File not found" and without
+Found the hard way: a backup edited with the app (Programs copied into
+U-DD/U-EE, a Combi into U-G 127) loaded on the Kronos with "File not found" and without
 the new Combi -- the three edited banks' checksums were stale. The same
 file with only those three bytes corrected is what `PcgFile::save()` now
 writes (`updateChunkChecksums()`, only when the header flag is 1); an
@@ -269,8 +269,7 @@ is not a limitation.
 
 **`SLS1` (and everything inside it) is entirely optional** -- CONFIRMED
 2026-08-14 against two real third-party PCG sound-bank distributions
-(`HALEN-SPLIT.PCG`, `JMJ KRONOS 2.PCG`, both donated for testing) that
-contain zero `SLS1`/`SDB1`/`SBK1` anywhere: just `PCG1 > (DIV1, PRG1, CMB1)`
+(both donated for testing) that contain zero `SLS1`/`SDB1`/`SBK1` anywhere: just `PCG1 > (DIV1, PRG1, CMB1)`
 (one also with `WSQ1`/`DPI1`). Set Lists are one of several categories the
 Kronos's own backup dialog lets you include/exclude, and sound-bank-only
 distributions (the common case for sharing Programs/Combis, as opposed to a
@@ -309,19 +308,19 @@ exactly the bank chunks present. Ground truth from outside this project:
 
 | File | Program mask | Combi mask | Independent source |
 |---|---|---|---|
-| Narf "Ultimate Covers" K1X.PCG | `efff` + `0007`: banks 0-11, 13-18 (no USER-G, USER-GG) | `2000`: bank 13 (USER-G) | the pack's PDF: Combis in U-G, U-G/U-GG left free |
-| Narf "Ultimate Covers" K2.PCG | same | `1000`: bank 12 (USER-F) | the PDF: Combis in U-F |
-| `K3/20240815/Combi_UA.PCG` | none | `0080`: bank 7 (USER-A) | its name |
-| full backups (`K1_20260418.PCG`, ...) | `ffff` + `000f`: all 20 | `3fff`: all 14 | -- |
-| `K1/PRELOAD.PCG`, `K2/PRELOAD.PCG` | `6fff`: 0-11, 13, 14 (ends at USER-BB, no USER-G) | `000f`: INT-A..D | -- |
+| a commercial sound pack, Kronos 1 file | `efff` + `0007`: banks 0-11, 13-18 (no USER-G, USER-GG) | `2000`: bank 13 (USER-G) | the pack's PDF: Combis in U-G, U-G/U-GG left free |
+| the same pack, Kronos 2 file | same | `1000`: bank 12 (USER-F) | the PDF: Combis in U-F |
+| a single-bank Combi export | none | `0080`: bank 7 (USER-A) | its file name |
+| full backups | `ffff` + `000f`: all 20 | `3fff`: all 14 | -- |
+| Korg's `PRELOAD.PCG` (Kronos 1 and 2) | `6fff`: 0-11, 13, 14 (ends at USER-BB, no USER-G) | `000f`: INT-A..D | -- |
 
-With the masks, the Narf pack's Combis resolve: of their 1,002 active,
+With the masks, the sound pack's Combis resolve: of their 1,002 active,
 non-default Timbre references to stored Program banks, 977 find their Program
 (24 more point at GM banks). With file order they didn't: USER-AA..FF showed as
 USER-G..EE, and 225 references pointed at a bank the editor thought absent and
 31 at Init Programs.
-The one reference still unresolved (Combi "Can't Feel My Face", Timbre 8 ->
-USER-G 124) points into a bank the pack doesn't ship -- the pack's own mistake,
+The one reference still unresolved (one Combi's Timbre 8 -> USER-G 124)
+points into a bank the pack doesn't ship -- the pack's own mistake,
 on the Kronos it plays whatever that unit has there.
 
 `bankNumbersOf()` (`PcgFile.cpp`) applies this; a file without `DIV1`, or whose
@@ -336,13 +335,13 @@ size, **bank ID** (records follow). Pointed at by PCG Tools
 Program `0..4` = INT-A..E, **`0x8000` = INT-F**, `0x20000 + k` = USER-A + k
 (file index 6 + k); Combi `0..6` = INT-A..G, `0x20000 + k` = USER-A + k
 (index 7 + k); the IDs give exactly the bank numbers DIV1's masks give
-(§2.1) in every file, including Narf's packs with gaps -- two independent
+(§2.1) in every file, including the sound pack with gaps -- two independent
 sources for the same answer. Drum Kit (`DBK1`) and Wave Sequence (`WBK1`)
 banks carry the same three words (`0` = INT, `0x20000 + k` = USER-A + k).
 
 **Records start right after these 12 bytes -- CORRECTED 2026-12-09.** Every
 bank chunk's content is exactly `12 + count x size` bytes (all Program, Combi,
-SDB1 and SBK1 banks checked in `K1_20260418.PCG` / `K2_20261202.PCG`). Until
+SDB1 and SBK1 banks checked in two full backups). Until
 this date the app read records from content + 8, i.e. 4 bytes early: every
 "record" was the previous record's last 4 bytes (for slot 0: the bank ID)
 plus the real record minus its own last 4 bytes. Reading stayed right
@@ -511,7 +510,7 @@ agree everywhere), but the writes were wrong; fixed with §2.2's framing.
 
 ### 4.3 Slot layout (offsets relative to the slot's start = Korg's SetList.txt)
 
-Confirmed by diffing `setlist_test.PCG`/`setlist_test_2.PCG`, in which the
+Confirmed by diffing two purpose-built test files, in which the
 project owner set up groups of 4-6 near-identical slots each varying
 **exactly one** parameter and told us the exact values used:
 
@@ -519,7 +518,7 @@ project owner set up groups of 4-6 near-identical slots each varying
 |---|---|---|---|
 | +0..+23 | Slot name | 24-byte ASCII, NUL-padded -- the same text as the SDB1 name record (§3.2); this app writes both | All 16,384 slots of every real file agree |
 | +24 | Type + Color + Font size (low 2 bits) | bits 0-1 = Type (0=Combi, 1=Program, 2=Song); bits 2-5 = `4*(color-1)`, 1-based color (this byte's bits 0-5 only -- see §4.4 note); bits 6-7 = Font size's low 2 bits, see §4.4 | Color values `1,2,4,16` -> byte `1,5,13,61`, exact match. Type: **CORRECTED 2026-08-08** -- was documented (and coded) as a single bit (bit0 only, 1=Program/0=Combi); Korg's own SysEx documentation (`docs/external/KORG/SetList.txt`) confirms it's 2 bits, and this project's own code was accidentally still correct for Program-vs-Combi specifically (bit0 alone distinguishes those two), just not for Song (a slot this project has still never observed in a real file) and the unused value 3. |
-| +25 | Bank + Transpose (high 3 bits) | bits 0-4 = bank: for a **Program** slot the raw bank **code** (§6.2 -- same number space as a Combi Timbre's, NOT §5.2's file-order index); for a Combi slot used as-is; bits 5-7 = Transpose's high 3 bits, see §4.4 | Korg's `SetList.txt` gives the range as `00~1E` "INT-A~U-GG" (31 values = §6.2's code space, not 20 indices). **CORRECTED 2026-10-31**: was read as a §5.2 index, which only coincides for INT-A..F. `K1/PRELOAD.PCG`'s Preload Set List slot 10 stores 24 (USER-AA) / 39 = "Human Beat Box Kit" and showed as a bare "24 039"; across all sample files, Program slots only ever hold 0-3 and 17-26, never 6-16 (USER-A..D as indices). Combi slots: values seen (0, 1, 7, 8, 13) all resolve against 14 Combi banks, no evidence of a separate code space. |
+| +25 | Bank + Transpose (high 3 bits) | bits 0-4 = bank: for a **Program** slot the raw bank **code** (§6.2 -- same number space as a Combi Timbre's, NOT §5.2's file-order index); for a Combi slot used as-is; bits 5-7 = Transpose's high 3 bits, see §4.4 | Korg's `SetList.txt` gives the range as `00~1E` "INT-A~U-GG" (31 values = §6.2's code space, not 20 indices). **CORRECTED 2026-10-31**: was read as a §5.2 index, which only coincides for INT-A..F. Korg's `PRELOAD.PCG` (Kronos 1): its Preload Set List slot 10 stores 24 (USER-AA) / 39 = "Human Beat Box Kit" and showed as a bare "24 039"; across all sample files, Program slots only ever hold 0-3 and 17-26, never 6-16 (USER-A..D as indices). Combi slots: values seen (0, 1, 7, 8, 13) all resolve against 14 Combi banks, no evidence of a separate code space. |
 | +26 | Number | program/combi number within that bank (0-127) | see §5 |
 | +27 | Hold Time | `byte = HoldTime + 1` | Values `1,2,3,5` -> byte `2,3,4,6`, exact match. Default/baseline byte value 6 => default Hold Time is 5. |
 | +28 | Volume | raw 0-127, MIDI-style, no transform | Values `0,1,80,127` matched exactly. Default/baseline is 127. |
@@ -758,7 +757,7 @@ itself, which remains externally sourced only; see §7.)
 | "KARMA INTERNAL COMBI" | Combi | banks 7 & 8, several records | Matched a real (placeholder/default) Combi name -- confirms those banks parse correctly, though this specific name recurs as a generic default, not a unique identifier |
 | "Dont stop believin" | Combi | bank 7 / record 4 | Exact match |
 
-Across a full pass of a real-ish test file (`setlist_test_2.PCG`), 143 of
+Across a full pass of a real-ish test file, 143 of
 152 assigned slots resolved to a name; all 9 misses had a bank value
 outside the stored range (§5.4) -- **zero** in-range lookups failed.
 
@@ -787,7 +786,7 @@ confirmed independently of each other. Don't conflate them.
 `PcgFile::copyProgramFrom()`'s own doc comment used to claim HD-1 records are
 4960 bytes and EXi records are 3706 bytes. The EXi figure was never actually
 checked against real bytes. Confirmed against `programBankInfo()` over two
-independent real backup files (`setlist_test_2.PCG` and `test_1.PCG`): every
+independent real backup files: every
 one of the 20 PRG1 sub-banks, HD-1 or EXi alike, uses 4960-byte records. The
 comment in `PcgFile.h` is corrected; `RecordSizeMismatch` in
 `copyProgramFrom()` is kept regardless as a belt-and-suspenders check, since
@@ -800,11 +799,11 @@ record directly. First use: extracting Korg's own factory-default "Init
 Program" (HD-1) and "Init EXi Program" (EXi) record bytes as this app's own
 known-good template for a future "clear a Program slot" feature -- see
 `resources/Init-Program-HD1.raw`/`Init-Program-EXi.raw`, both 4960 bytes,
-extracted from a representative slot in `setlist_test_2.PCG` and confirmed
-byte-identical against the same two names' records in the independently-
-different `test_1.PCG`. **Re-cut 2026-12-09** in the true record frame
-(§2.2): both bodies match real Init Program slots in `setlist_test_2.PCG`
-(HD-1: 88 slots, EXi: 81), each with one consistent last 4 bytes
+extracted from a representative slot in one real backup and confirmed
+byte-identical against the same two names' records in an independent
+second one. **Re-cut 2026-12-09** in the true record frame (§2.2): both
+bodies match real Init Program slots in that first backup (HD-1: 88 slots,
+EXi: 81), each with one consistent last 4 bytes
 (`00000000` / `00001800`) -- the old files had the previous record's tail
 in front instead. That write path exists now (see `STATE.md`
 entries 32/33): the Duplicates panel's "keep this one" button clears every
@@ -899,7 +898,7 @@ hypothetical needs" convention as everywhere else in this project.
 A whole-record hash of a Program (`ProgramInfo::contentHash`) is *not* a reliable "same sound"
 test across two files: the same Program at another slot, or in another instrument's backup,
 differs in a few bytes that describe *where it sits* rather than *what it sounds like*. Found
-by comparing same-named Programs in `K1_20260418.PCG` against a factory-state `INIT.PCG`
+by comparing same-named Programs in a full Kronos 1 backup against a factory-state backup
 (1,711 names occurring once in each file): in **1,244** of those pairs the *only* differing
 bytes were the ones below. Re-checked 2026-12-09 in the true record frame (§2.2): of 1,713
 same-name pairs at different slots, **1,257** differ in exactly bytes 2688-2689 and nothing
@@ -936,8 +935,8 @@ multisample fields that are not decoded.
 
 | File offset | Field | Evidence |
 |---|---|---|
-| **2558**, bits 2-0 | **Oscillator Mode**: 0 Single, 1 Double, 2 Drums, 5 Double Drums | Korg lists the four names (Parameter Guide p. 54) and range `00~05`; raw 2 = every single-kit Program, raw 5 = every two-kit "Dry/Amb" Program in the Narf file. |
-| **2774** (OSC1), **3240** (OSC2) | 8 zones x 22 bytes, same shape for both oscillators: `+0` bits 1-0 **MS Type** (0 Off, 1 Multisample, 2 Wave Sequence), `+1..16` **MS Bank UUID**, `+18..19` **MS Number**, little-endian | The real `Init-Program-HD1.raw` holds OSC1 Zone1 = Multisample from `4b4f5247-...-4d530000` (ROM, below). Little-endian MS Numbers resolve to the matching multisample name in `SGC SAMPLES.KSC`'s manifest for 11 of the Narf file's Programs checked by hand (Rosanna Hit -> MS44, Forum Bari Sax -> MS17, Trumpet Section -> MS15, ...). |
+| **2558**, bits 2-0 | **Oscillator Mode**: 0 Single, 1 Double, 2 Drums, 5 Double Drums | Korg lists the four names (Parameter Guide p. 54) and range `00~05`; raw 2 = every single-kit Program, raw 5 = every two-kit "Dry/Amb" Program in a commercial sound pack. |
+| **2774** (OSC1), **3240** (OSC2) | 8 zones x 22 bytes, same shape for both oscillators: `+0` bits 1-0 **MS Type** (0 Off, 1 Multisample, 2 Wave Sequence), `+1..16` **MS Bank UUID**, `+18..19` **MS Number**, little-endian | The real `Init-Program-HD1.raw` holds OSC1 Zone1 = Multisample from `4b4f5247-...-4d530000` (ROM, below). Little-endian MS Numbers resolve to the matching multisample name in the sample library's own `.KSC` manifest for 11 of a commercial sound pack's Programs checked by hand (e.g. a brass hit -> MS44, a baritone sax -> MS17, a trumpet section -> MS15). |
 
 **What a bank UUID means** -- Korg's `KRONOS_MIDI_SysEx.txt`: byte 15 bit 0 is only a mono/stereo
 flag; `00..00` and `00..01` are reserved invalid; ROM, "Smp: Old RAM" and EXs1-126 use the fixed
@@ -946,14 +945,15 @@ legacy form `4b4f5247-0000-0000-0000-00004d5300nn` (`KORG` ... `MS`, bank number
 all user banks", which the UUID alone cannot tell apart. The app therefore lists the EXs127+
 libraries whose own Korg `.KSC` is at hand by that ID (`kronos::knownKorgSampleBanks()`, so far
 EXs272 "KApro Showcase", `fb8e96d4-cef2-4d42-a1df-4c2537cf0cb6` from its `#>uuid:` line) and
-counts them as Korg EXs; every other generated UUID counts as a user bank. Real distribution (both files, every
-non-Off Multisample zone): mostly ROM, EXs1-18 and Old RAM; generated UUIDs only on the
-user-sampled Programs, and in the Narf file those are exactly `SGC SAMPLES.KSC`'s own UUID.
+counts them as Korg EXs; every other generated UUID counts as a user bank. Real distribution (a
+full backup and a commercial sound pack, every non-Off Multisample zone): mostly ROM, EXs1-18
+and Old RAM; generated UUIDs only on the user-sampled Programs, and in the sound pack those are
+exactly its own sample library's UUID (from that library's `.KSC`).
 
-**A user bank's UUID belongs to the bank, not to the unit** (checked 2026-12-09): the owner's
-`JB_20210616_samples` bank (KSC `9ff2d166-15a3-41d2-8e96-120b5196ff36`, June 2021) is referenced
-with that same UUID (bit 0 set, `...ff37`) by backups of three independent Kronos units,
-`K3/20241026/ALL.PCG`, `K2_20260401.PCG`, `K2_20261202.PCG`, `K1_20260418.PCG`. Sample RAM is
+**A user bank's UUID belongs to the bank, not to the unit** (checked 2026-12-09): a user
+sample bank the project owner sampled in June 2021 (KSC `9ff2d166-15a3-41d2-8e96-120b5196ff36`)
+is referenced with that same UUID (bit 0 set, `...ff37`) by backups of three independent
+Kronos units (four backups, 2024-2026). Sample RAM is
 reloaded from the KSC at every boot, so the UUID also survives reloads -- it is read from the
 KSC's `#uuid:` line, not generated on load. Still open: whether building a *new* bank from the
 same samples gets a new UUID (expected, not tested), and whether the Kronos accepts a KSC
@@ -972,38 +972,38 @@ OSC1 (+ OSC2 if Double), MS Type = Multisample -- and reports which bank kinds t
 `usesExsSamples`, the app's orange / light-gray sample (waveform) icon. References never re-derive
 them: a Set List slot (`EditorBridge::getEntries()` via `PcgFile::findProgram()`) and a Combi
 Timbre (the frontend's `findProgram()`) read them off the referenced Program itself. On real
-files: `Narf Ultimate Covers K2.PCG` 22 user / 184 EXs; `setlist_test_2.PCG` 14 user (generated
-UUIDs only -- Old RAM not yet counted then); `K1_20260418.PCG` 44 user (14 generated + 30 Old
-RAM) / 121 EXs; factory `INIT.PCG` 0 user / 166 EXs; never an EXi Program. Open points: §8 #16.
+files: a commercial sound pack 22 user / 184 EXs; a test backup 14 user (generated UUIDs only --
+Old RAM not yet counted then); a full Kronos 1 backup 44 user (14 generated + 30 Old RAM) / 121
+EXs; a factory-state backup 0 user / 166 EXs; never an EXi Program. Open points: §8 #16.
 
 **Stereo multisamples -- CONFIRMED 2026-10-14 (user banks), 2026-11-15 (ROM/EXs).** A stereo
 multisample is stored as an `-L`/`-R` pair of consecutive MS numbers, and a Program zone
 references it with UUID byte 15 bit 0 set. **What its MS Number counts differs by bank kind:**
 in a **user bank** it is the **`-L` number**; in **ROM and the EXs libraries** it is the index
 among that library's **stereo pairs only** (mono entries not counted). The ROM/EXs rule is checked
-against Korg's factory `K1/PRELOAD.PCG`: read that way, all 270 stereo ROM/EXs references land on
+against Korg's factory `PRELOAD.PCG` (Kronos 1): read that way, all 270 stereo ROM/EXs references land on
 fitting names, none out of range ("Eleanor Rigby Strings" -> ROM stereo 10 "Strings Ensemble 1",
 "Brass Section Sfz EXs18" -> EXs18 stereo 30 "2Tp+2Tb-sfp<", "M/F Whisper EXs18" -> 12
-"Choir-Whisper-Male", "Rosanna Piano" -> EXs7 stereo 7 "Piano2.jp main8"); read as the -L
+"Choir-Whisper-Male", a piano Program -> EXs7 stereo 7 "Piano2.jp main8"); read as the -L
 number they don't ("Sforzando Brass" would play "Flute 2-Attack"). Mono references index the
 full list ("The Kalimba" -> ROM 076 Kalimba, "Orchestral Celesta" -> 090 Celesta, "Musette" ->
-155 Musette). The user-bank rule: Ground truth: the project owner's own sampled bank
-`JB_20210616_samples_UserBank.KSC` lists its bank as `9ff2d166-15a3-41d2-8e96-120b5196ff36`
+155 Musette). The user-bank rule: Ground truth: the manifest of the project owner's own sampled bank
+lists its bank as `9ff2d166-15a3-41d2-8e96-120b5196ff36`
 (bit 0 clear) with MS0/1, 2/3, 4/5, 6/7, 8/9 as `-L`/`-R` pairs; every backup that uses it (about
-60 real PCG files, including `setlist_test_2.PCG` and `K1_20260418.PCG`) stores `...ff37` with MS
+60 real PCG files) stores `...ff37` with MS
 Numbers 0, 2, 4, 6, 8 only -- never `ff36`, never an odd number. So any lookup of a Program's bank
 UUID in a KSC (§5.9) must ignore bit 0, as `classifyMultisampleBankUuid()` already does for the
 legacy form.
 
 **Shown in the app (2026-11-15):** a Program's expanded row lists every playing zone ("OSC1
 Zone 1: ROM 076 Kalimba", "EXs7 007 Piano2.jp main8 (stereo)", "User bank
-021cb7e1-822b-4b50-955f-4288f163f8a8 044" -- the bank ID with the stereo bit cleared, i.e. as its
+<bank ID> 044" -- the bank ID with the stereo bit cleared, i.e. as its
 KSC writes it -- marked "unreferenced" until a KSC with that ID is attached, which the app can't
 do yet). `hd1PlayedMultisamples()` (`ProgramDecoder.cpp`) is the one zone walk;
 `hd1PlayedSampleSources()` (the icon) now reads its result. ROM/EXs names are in
 `frontend/multisample-names.js`, copied from Korg's Voice Name List (pp. 187-197, extracted with
 each text run's position, since its multi-column pages mix libraries in plain text order) and
-checked: all 694 EXs names the owner's Kronos wrote into `JBS/K1/PRELOAD.KSC` match (`#>EXS<e>`
+checked: all 694 EXs names a real Kronos wrote into its `PRELOAD.KSC` match (`#>EXS<e>`
 there = EXs `e+1`). User-bank and Sampling-RAM names live in the bank's `.KSC` / the
 instrument and aren't shown; Drums modes play Drum Kits (not decoded); EXi Programs show nothing.
 
@@ -1011,10 +1011,9 @@ instrument and aren't shown; Drums modes play Drum Kits (not decoded); EXi Progr
 
 Sample audio is never inside a `.PCG`; a Program only holds the (bank UUID, MS Number) reference
 of §5.8. The banks themselves live in a separate file family. Checked against two real
-libraries: `KRONOS-SOUNDS/ULTIMATE COVERS narfsounds/SGC Samples/` (46 KMP, 514 KSF, every
-number below cross-checked programmatically) and the project owner's own
-`JB_20210616_samples_UserBank.KSC` (still only on the backup stick, `BACKUP/202501/`), plus a
-full-backup `KRONOS-SOUNDS/JBS/K1/PRELOAD.KSC`.
+libraries: a commercial sound pack's sample library (46 KMP, 514 KSF, every number below
+cross-checked programmatically) and a user bank the project owner sampled, plus a full
+backup's `PRELOAD.KSC`.
 
 **On disk**, one user bank `X`:
 
@@ -1037,11 +1036,11 @@ kinds seen:
 | Full-backup list (`PRELOAD.KSC`, written next to `PRELOAD.PCG`/`.KGE`) | `#>EXS<e>.MS<n>.1.0.<name>` / `.DS<n>...` per EXs library, each library closed by `#>Bank<e>.<msSlots>.<dsSlots>.EXs<e+1> <name>` |
 
 What was checked, and how:
-- **MS Number = KMP order = filename suffix = the KMP's own `MNO1` value** -- all 46 SGC KMPs.
+- **MS Number = KMP order = filename suffix = the KMP's own `MNO1` value** -- all 46 KMPs of the sound pack library.
   The load script's `#uuid:` equals the manifest's UUID, and the 11 Program-to-name matches of
   §5.8 resolve through it.
 - **DS Number = a KSF's own `SNO1` value**, and resolves to the manifest's `DS<n>` name for all
-  514 SGC KSFs. 514 files but 473 DS entries: some KSFs share an `SNO1` (the same sample appears
+  514 KSFs of that library. 514 files but 473 DS entries: some KSFs share an `SNO1` (the same sample appears
   in more than one KMP folder).
 - **The footer counts are number *ranges*, not line counts**: the JB manifest lists DS0-7 and
   DS10, footer `.10.11.` (MS 0-9, DS up to 10). Gaps are real.
@@ -1052,13 +1051,13 @@ What was checked, and how:
   the listed subset is **unknown**.
 
 **`.KMP` and `.KSF` are binary**, the same chunk framing as the PCG (4-byte tag + big-endian
-4-byte length; every SGC file walks to its exact end):
+4-byte length; every file of that library walks to its exact end):
 - KMP: `MSP1` (16-char name + 2 bytes), `MNO1` (BE uint32 MS Number), `NAME` (24-char name),
   `RLP1` = 18 bytes per zone: 6 not-yet-decoded bytes, then a 12-char KSF filename (in the KMP's
   own folder); further `RLP<n>` chunks follow. A zone may name the placeholder `SKIPPEDSAMPL`
-  instead of a file (18 zones in 16 SGC KMPs, all in `-L`/`-R` stereo pairs) -- meaning unknown.
+  instead of a file (18 zones in 16 of its KMPs, all in `-L`/`-R` stereo pairs) -- meaning unknown.
   The 6 bytes look like a key range (`18 18`, `19 1a`, `1c 1d`...), **unverified**.
-- KSF: `SMP1`, `SNO1` (BE uint32 DS Number), `NAME`, `SMD1` = BE uint32 sample rate (SGC: 347 at
+- KSF: `SMP1`, `SNO1` (BE uint32 DS Number), `NAME`, `SMD1` = BE uint32 sample rate (that library: 347 at
   44100, 167 at 48000), then not-yet-decoded bytes, then 16-bit big-endian PCM (confirmed by ear,
   2026-09-22). No compression.
 
@@ -1074,23 +1073,22 @@ UUID layout of §5.8; on today's files both references sit in the zone's
 
 - **Drum Kit**: Oscillator Mode Drums / Double Drums (§5.8) -> OSC1 zone 1
   (and OSC2 zone 1 for Double Drums). Number = INT kits first (40 of them
-  in Korg's file), then 16 per user bank. `K1/PRELOAD.PCG`: all 110
+  in Korg's file), then 16 per user bank. `PRELOAD.PCG` (Kronos 1): all 110
   references name their own kit ("Studio Standard Kit" -> 21 "Studio
   Standard Kit", "Rock Kit Ambi3 Mic SnOff" -> 51 "RockAmbi Kit SnOff
   Amb3", "Crazy Triki Kit" -> 6 "Tricki kit"). That file's kit banks are
   INT, U-A, U-B, U-C, so this doesn't yet tell file order from absolute
   numbering.
 - **Wave Sequence**: a zone with MS Type 2 (§5.8). Number is **absolute**:
-  INT 0-149, then 32 per user bank (USER-F = 310-341). `K1/PRELOAD.PCG`
-  (WS banks INT, U-A, U-F): all 252 references land on a sequence of that
+  INT 0-149, then 32 per user bank (USER-F = 310-341). `PRELOAD.PCG`
+  (Kronos 1; WS banks INT, U-A, U-F): all 252 references land on a sequence of that
   file, with fitting names ("Crimson King Strings WS" -> 141 "Looped Tape 3
   Violins 2", "Stradivari Legato EXs18" -> 310-314 "R.R. Strad Staccato
   p..ff"). Counted in file order instead, they'd run past the file's 214.
 
-Both are references **into whatever the unit holds**: Narf's K2 pack has
-284 Wave Sequence references, 264 to sequences the pack doesn't contain,
-and the owner's full backups `K1_20260418.PCG` / `K3/ALL.PCG` hold no Drum
-Kits at all (no `DKT1`), yet 51 of their Programs play kits.
+Both are references **into whatever the unit holds**: a commercial sound
+pack has 284 Wave Sequence references, 264 to sequences the pack doesn't
+contain, and two full backups (Kronos 1 and 3) hold no Drum Kits at all (no `DKT1`), yet 51 of their Programs play kits.
 
 ## 6. Combi Timbre references — CONFIRMED (Program refs), status byte CONFIRMED
 
@@ -1126,14 +1124,14 @@ own table (`docs/external/KORG/CombiAndSongTimbreSet.txt`, "Timbre1 > MIDI
 Channel", SysEx 4804 bits 4~0, `00~10` -> `1~Global`) puts the MIDI channel
 here. This document used to call these bits "the Timbre's own 0-based index",
 because they often count up across a Combi's unused Timbre slots. That was
-wrong: in `K1_20260418.PCG`, Combi U-A 001 "Separate Ways" Timbres 1 and 2 are
+wrong: in a full Kronos 1 backup, Combi U-A 001's Timbres 1 and 2 are
 on the same MIDI channel on the real unit, and both store raw value 1 here
 (Timbres 3/4 store 2, Timbre 5 stores 3). Raw 0-15 = channel 1-16, 16 =
 Global per Korg's table -- that +1 display mapping is taken from Korg's table
 and not yet checked on the hardware itself.
 
 **Volume (offset 5)** -- Korg's "Timbre1 > Volume", SysEx 4807; confirmed
-against `K1_20260418.PCG`/`K2_20260401.PCG` (see `decodeCombiTimbreVolume()`
+against two full backups (see `decodeCombiTimbreVolume()`
 in `CombiDecoder.h`).
 
 **Off does not imply "no reference stored"**: a Timbre can hold a genuine,
@@ -1201,17 +1199,17 @@ showed the bank label but no Program name). Once §5.2's full 20-bank order
 got independently confirmed against real hardware (below), all five turned
 out to already have a confirmed index too (5/7/8/15/16) -- promoted into
 `kConfirmedTimbreBanks` directly, and the reported bug fixed: index
-5/record 71 in `setlist_test_2.PCG` reads "Vokal Dancing", matching
+5/record 71 in a real backup reads "Vokal Dancing", matching
 "Vocal Dancing" on the real unit for that exact Combi Timbre. The
 now-empty name-only table (`kConfirmedTimbreBankNamesOnly`) was removed
 entirely rather than left around empty.
 
 **Raw code 30 = `USER-GG`, RESOLVED 2026-08-10**: real bytes from
-`setlist_test_2.PCG` (Combi U-A 016, Timbre 3: raw program 15, raw bank
-30) pointed at file-order index 19/record 15, which reads "JMJ THEREMIN"
+a real backup (Combi U-A 016, Timbre 3: raw program 15, raw bank
+30) pointed at file-order index 19/record 15, which reads "... THEREMIN"
 in that file -- and we independently confirmed, by directly
 browsing Program bank `USER-GG` position 15 on real hardware, that it
-really is "JMJ Theremin". Two independent paths (the raw Combi Timbre
+really is that Theremin Program. Two independent paths (the raw Combi Timbre
 bytes, and a direct Program-bank browse) landing on the same name is
 enough to confirm this the same way as the rest of this table. An earlier
 hypothesis that raw code 30 meant `INT-D` (bit-sharing with code 3) was
@@ -1223,7 +1221,7 @@ whole revised §5.2 bank order.
 
 **USER-BB/EE confirmed (2026-08-11); INT-E/USER-E RESOLVED, retracting an
 earlier misreading (2026-08-14)**: checked directly against real Combis in
-`setlist_test_2.PCG`. `USER-BB` (25) and `USER-EE` (28) fit the expected
+a real backup. `USER-BB` (25) and `USER-EE` (28) fit the expected
 `+11`-offset pattern exactly (Combi I-A 000 "K-Lab: Katja's House" Timbre
 9/index 8 has raw program=29/bank=25; Combi U-A 014 "KARMA Org 1'2'3
 Piano 4" Timbre 7/index 6 has raw program=1/bank=28). This section briefly
@@ -1275,7 +1273,7 @@ too, including one `GM` example.
 
 **`GM` (raw code 6), PERMANENTLY indexless, confirmed 2026-08-12**: Combi
 U-A 030 "Bad Name" Timbre 2 -- raw bytes program=91/bank=6 in
-`setlist_test_2.PCG`, confirmed on real hardware
+a real backup, confirmed on real hardware
 exactly ("code 6 - 091" -> `GM 092`). Unlike every other confirmed code
 above, `GM` is not "not yet" indexed -- it structurally can never be:
 `GM` is fixed MIDI-spec content, not one of the 20 stored PBK1/MBK1
@@ -1292,7 +1290,7 @@ confirmed PBK1 index exists.
 Combi I-C 022 "Rainbow Bridge" (our early note said "Rainbow
 Brodge" -- a typo, not a different Combi; the real name matches exactly)
 Timbres 1-4 -- raw bytes program=122/bank=7, program=122/bank=8,
-program=122/bank=9, program=122/bank=10 in `setlist_test_2.PCG`, all four
+program=122/bank=9, program=122/bank=10 in a real backup, all four
 confirmed on real hardware exactly. These sit
 right after `GM` (6) as a contiguous block, consistent with §5.2's own
 note that the real Program bank browser shows "GM" then "g(d)" right
@@ -1311,7 +1309,7 @@ above.
 
 **`g(5)`/`g(6)`/`g(7)`/`g(9)` (raw codes 11/12/13/15), same treatment,
 confirmed 2026-08-13**: extend the same contiguous block right past
-`G(4)`, verified against real Combis in `setlist_test_2.PCG` (Combi I-B
+`G(4)`, verified against real Combis in a real backup (Combi I-B
 055 "Prehistoric Predator" Timbres 5/6, Combi I-B 039 "Planetary
 Explosion" Timbre 5, Combi I-A 096 "Guitar Hero" Timbre 4). `g(8)` (code
 14) has NOT been checked -- not assumed just because the run around it
@@ -1367,15 +1365,15 @@ own tables; the record offset is Korg's SysEx offset (§2.2):
 | Combi (Program: fixed On) | KARMA Module A/B/C/D "Run GE" | 2108 / 2852 / 3596 / 4340, bit 5 | 1 = runs, 0 = muted (Parameter Guide: "The Run settings are stored with the combination") |
 
 **Run GE checked against real bytes**: Korg's Program tables give it as fixed On,
-and it is set in all 6,656 Programs of `K1_20260418.PCG`, `K1/PRELOAD.PCG` and the
-Narf K2 file -- which also confirms the offsets this far into the KARMA block.
+and it is set in all 6,656 Programs of a full Kronos 1 backup, Korg's `PRELOAD.PCG` and a
+commercial sound pack -- which also confirms the offsets this far into the KARMA block.
 (`KARMA Fx Switch`, byte 1306 bit 7, is *not* the front-panel KARMA ON/OFF state
-as one might guess: set in only 4 of `K1/PRELOAD.PCG`'s 1,792 Programs. What
+as one might guess: set in only 4 of `PRELOAD.PCG`'s 1,792 Programs. What
 stores that switch is still open.)
 
 **Byte order checked against real bytes**: read little-endian, every GE Number in
-`K1_20260418.PCG`, `K1/PRELOAD.PCG` and both Narf files lies within Korg's
-`0000~0DFF` (max exactly 3583); read big-endian, 1,515 of `K1/PRELOAD.PCG`'s Combi
+a full Kronos 1 backup, Korg's `PRELOAD.PCG` and both files of a sound pack lies within
+Korg's `0000~0DFF` (max exactly 3583); read big-endian, 1,515 of `PRELOAD.PCG`'s Combi
 module values fall outside it.
 
 **GE numbers 0-2047 are Korg's built-in preset GEs**, listed by number and name in
@@ -1386,7 +1384,7 @@ GE data of its own.
 
 **GE numbers from 2048 are User GEs: 2048 + k = slot k of User GE bank U-A**,
 whose data comes from a **`.KGE` file** loaded on the unit, not from the PCG.
-Korg's factory `PRELOAD.KGE` (`JBS/K1/`, `JBS/K2/`, byte-identical, 325,804
+Korg's factory `PRELOAD.KGE` (Kronos 1 and 2 byte-identical, 325,804
 bytes) is one such bank, listed in the Voice Name List as "KARMA GEs USER-A"
 (p. 255 on). Checked by name: Korg's factory Programs "Vel Expression Lead"
 2056 -> slot 8 "Vel Expression Lead", "Solar Winds" 2060 -> 12 "Solar Winds",
@@ -1407,30 +1405,27 @@ its OS has that GE). From 2048 on it is like a sample-bank reference (§5.8):
 the copy is only right where the same KGE is loaded. Not yet checked on real
 hardware: that the unit shows the PDF's name for a preset number (anchor below).
 
-**Narf "Ultimate Covers" (K2 file)**, as an example of a third-party pack:
+**A commercial cover-song sound pack**, as an example of a third-party pack:
 
-- Combis: only 6 of 128 set a GE, all in Module A, all presets: "Money For
-  Nothing" 652 "Analog Velvet 2", "Hungry Like A Wolf SW2" 4 "Arp Model 05 Rand",
-  "Pony" 186 "Mallet Repeats 1", "Rosanna" 2034 "Clav Snap RT", "Shooting Stars"
-  1758 "Techno 08 [Some Kits]". Modules B-D are always 0. Only 3 of the pack's
-  512 Combi modules have Run on; "Money For Nothing" and "Rosanna" have theirs
-  off, so as saved those GEs are muted. ("Money For Nothing"'s 652 is the GE of
-  its own Program "Money 4 Nothing High Pad"; a Program's KARMA doesn't run
-  inside a Combi -- Korg's manual, not checked here -- so whatever plays the
-  song's pattern isn't a GE.)
+- Combis: only 6 of 128 set a GE, all in Module A, all presets (e.g. 652
+  "Analog Velvet 2", 4 "Arp Model 05 Rand", 2034 "Clav Snap RT"). Modules B-D
+  are always 0. Only 3 of the pack's 512 Combi modules have Run on, so as
+  saved most of those GEs are muted. (One Combi's GE is the GE of its own pad
+  Program; a Program's KARMA doesn't run inside a Combi -- Korg's manual, not
+  checked here -- so whatever plays the song's pattern isn't a GE.)
 - Programs: 817 distinct GEs; the 26 at 2048 or above (User GEs) are 24 Korg
-  factory Programs (same name and GE as in Korg's PRELOAD files) plus Narf's
-  "These Dreams Bell" (U-CC 069) and "Human Nature Bell" (U-FF 046), both 2074 =
-  factory U-A slot 26 "Glassica", like Korg's "Ensem-Bell". Narf ships no KGE:
-  these rely on the factory `PRELOAD.KGE` being loaded. No GE of Narf's own.
-- Drum Track: every Combi and Program uses a Preset pattern except Program
-  "Belly Intellesting" (U-FF 010): User pattern 12. User patterns are not in
-  this PCG -- per PCG Tools they'd be in a `DPI1` chunk (§2, seen only in
-  `JMJ KRONOS 2.PCG`, not decoded) -- so on another unit that Program plays
-  whatever that unit's User pattern 12 is.
+  factory Programs (same name and GE as in Korg's PRELOAD files) plus two of
+  the pack's own bell Programs, both 2074 = factory U-A slot 26 "Glassica",
+  like Korg's "Ensem-Bell". The pack ships no KGE: these rely on the factory
+  `PRELOAD.KGE` being loaded. No GE of the pack's own.
+- Drum Track: every Combi and Program uses a Preset pattern except one
+  Program with User pattern 12. User patterns are not in this PCG -- per PCG
+  Tools they'd be in a `DPI1` chunk (§2, seen only in one other third-party
+  file, not decoded) -- so on another unit that Program plays whatever that
+  unit's User pattern 12 is.
 
-**Hardware anchor to check**: Combi "Money For Nothing" (Narf K2 file, loaded
-as shipped), KARMA Module A should show GE 652 "Analog Velvet 2".
+**Hardware anchor to check**: the pack's Combi with GE 652 in Module A,
+loaded as shipped, should show "Analog Velvet 2" there.
 
 Shown in the app (2026-11-15): a Program's expanded row starts with its GE, a
 Combi's with its modules that run or have a GE other than 0 (a muted one
@@ -1587,7 +1582,7 @@ Recorded here for later, even though nothing below is wired into
     second copy of something, or an artifact of how that document's own
     notes are ordered? Not investigated against a real file.
 13. **RESOLVED (2026-11-15), see §2.1**: bank numbers come from `DIV1`'s
-    bank masks. The Narf pack below turned out to leave out USER-G in the
+    bank masks. A commercial sound pack turned out to leave out USER-G in the
     *middle* (bank 12), not just its last bank -- exactly the relabelling
     case described here, and it had been misread as harmless. Original
     question, kept for the record: **a more fundamental version of #4,
@@ -1606,8 +1601,8 @@ Recorded here for later, even though nothing below is wired into
     `used`/`count` field -- currently read and discarded, "meaning not
     understood yet") are a real candidate for a per-chunk identity field
     that would fix this properly. Not yet investigated with real test data
-    that's actually missing a known bank. **Real partial backups exist (2026-09-21):** `Narf
-    Ultimate Covers K2.PCG` has only 18 PRG1 sub-banks, and its Combis
+    that's actually missing a known bank. **Real partial backups exist (2026-09-21):** a
+    commercial sound pack has only 18 PRG1 sub-banks, and its Combis
     still reference `USER-FF` -- read at the time as the last banks simply
     being omitted. Wrong: see the note at the top of this item.
 14. **Mostly RESOLVED (2026-08-13), see §5.5**: a 2-byte field (offset
