@@ -64,6 +64,13 @@
     return bank === 0 ? 0 : 1;
   }
 
+  // A bank's type in one dataset: one added by addProgramBank() below has
+  // the type it was added with, the two built-in banks mockBankType()'s.
+  function datasetBankType(dataset, bank) {
+    const added = dataset.addedBankTypes && dataset.addedBankTypes[bank];
+    return added != null ? added : mockBankType(bank);
+  }
+
   function makeFakeSong(k, label) {
     return {
       index: k,
@@ -586,8 +593,12 @@
   // independent of which programs actually exist in a bank -- same as the
   // real bridge's getProgramBankTypes(), which is a per-bank listing, not
   // derived from any specific Program row.
-  window.getProgramBankTypes = (datasetId) =>
-    Promise.resolve(datasets[datasetId] ? [{ bank: 0, bankType: mockBankType(0) }, { bank: 1, bankType: mockBankType(1) }] : []);
+  window.getProgramBankTypes = (datasetId) => {
+    const dataset = datasets[datasetId];
+    if (!dataset) return Promise.resolve([]);
+    const banks = [...new Set(dataset.programs.map((p) => p.bank))].sort((a, b) => a - b);
+    return Promise.resolve(banks.map((bank) => ({ bank, bankType: datasetBankType(dataset, bank) })));
+  };
 
   // Mirrors makeFakePrograms()/makeFakeCombis()' own record counts (6 per
   // Program bank -- 5 named + 1 empty filler slot; 3 per Combi bank, no
@@ -673,7 +684,7 @@
     const srcProgram = srcDataset.programs.find((p) => p.bank === srcBank && p.number === srcNumber);
     if (!srcProgram) return fail("Can't copy: source or destination bank/number is out of range.");
 
-    const dstBankType = mockBankType(dstBank);
+    const dstBankType = datasetBankType(dstDataset, dstBank);
     if (srcProgram.bankType !== dstBankType) {
       return fail(
         "Can't copy: source and destination banks are different engine types (HD-1/EXi) -- " +
@@ -1011,6 +1022,87 @@
     const refs = repointProgramReferences(dataset, [{ bank: srcBank, number: srcNumber, toBank: dstBank, toNumber: dstNumber }]);
     markEdited(dataset);
     return ok({ setlistRefsRepointed: refs.setlist, combiRefsRepointed: refs.combi, combiRefsSkipped: 0 });
+  };
+
+  // Mirrors EditorBridge::addProgramBank(): a bank the dataset leaves out,
+  // filled with 128 Init Programs named like resources/Init-Program-*.raw.
+  window.addProgramBank = (datasetId, bank, bankType) => {
+    const dataset = datasets[datasetId];
+    if (!dataset) return fail(`Dataset ${datasetId} has no file loaded`);
+    if (bankType !== 0 && bankType !== 1) return fail(`Unknown bank type ${bankType} (0 = HD-1, 1 = EXi)`);
+    if (!(bank >= 0 && bank < 20)) return fail("No such Program bank");
+    if (dataset.programs.some((p) => p.bank === bank)) return fail("This bank is already in the file");
+    dataset.addedBankTypes = { ...dataset.addedBankTypes, [bank]: bankType };
+    for (let number = 0; number < 128; number++) {
+      dataset.programs.push({
+        bank,
+        number,
+        name: bankType === 0 ? "- Init Program (HD1) -" : "- Init Program (EXi) -",
+        bankType,
+        exiAlgorithmType: bankType === 1 ? 2 : 0,
+        usesUserSamples: false,
+        usesExsSamples: false,
+        karmaGe: 0,
+        setlistReferenceCount: 0,
+        combiReferenceCountAvailable: true,
+        combiReferenceCount: 0,
+      });
+    }
+    dataset.programs.sort((a, b) => a.bank - b.bank || a.number - b.number);
+    markEdited(dataset);
+    return ok();
+  };
+
+  // Mirrors EditorBridge::copyPrograms() / PcgFile::planProgramsCopy():
+  // every placement checked first (source not empty, destination bank of
+  // the same type, destination slot empty and not taken twice; dstNumber
+  // -1 or left out = the bank's next empty slot), then all written.
+  window.copyPrograms = (srcDatasetId, dstDatasetId, placements) => {
+    const src = datasets[srcDatasetId];
+    const dst = datasets[dstDatasetId];
+    if (!src) return fail("Source dataset is no longer open.");
+    if (!dst) return fail("Destination dataset is no longer open.");
+    if (!Array.isArray(placements) || placements.length === 0) return fail("Nothing to copy.");
+    const refuse = (index, dstNumber, error) =>
+      Promise.resolve({ ok: false, error, failedIndex: index, failedDstNumber: dstNumber });
+    const taken = new Set();
+    const planned = [];
+    for (let i = 0; i < placements.length; i++) {
+      const { srcBank, srcNumber, dstBank } = placements[i];
+      let dstNumber = placements[i].dstNumber == null ? -1 : placements[i].dstNumber;
+      const source = src.programs.find((p) => p.bank === srcBank && p.number === srcNumber);
+      if (!source) return refuse(i, -1, "no such Program in the source");
+      if (looksLikeEmptyProgramName(source.name)) return refuse(i, -1, "the source slot is empty");
+      const bankSlots = dst.programs.filter((p) => p.bank === dstBank);
+      if (bankSlots.length === 0) return refuse(i, -1, "the destination bank isn't in this file");
+      if (datasetBankType(dst, dstBank) !== source.bankType) {
+        return refuse(i, -1, "the destination bank is of the other engine type (HD-1/EXi)");
+      }
+      const isFree = (p) => p && looksLikeEmptyProgramName(p.name) && !taken.has(`${dstBank}-${p.number}`);
+      if (dstNumber < 0) {
+        const free = bankSlots.find(isFree);
+        if (!free) return refuse(i, -1, "no empty slot left in the destination bank");
+        dstNumber = free.number;
+      } else {
+        const target = bankSlots.find((p) => p.number === dstNumber);
+        if (!target) return refuse(i, dstNumber, "no such slot in the destination bank");
+        if (taken.has(`${dstBank}-${dstNumber}`)) return refuse(i, dstNumber, "two Programs would go into the same slot");
+        if (!isFree(target)) return refuse(i, dstNumber, "the destination slot already holds a Program");
+      }
+      taken.add(`${dstBank}-${dstNumber}`);
+      planned.push({ source, dstBank, dstNumber });
+    }
+    for (const { source, dstBank, dstNumber } of planned) {
+      const target = dst.programs.find((p) => p.bank === dstBank && p.number === dstNumber);
+      Object.assign(target, {
+        name: source.name,
+        exiAlgorithmType: source.exiAlgorithmType,
+        usesUserSamples: source.usesUserSamples,
+        usesExsSamples: source.usesExsSamples,
+      });
+    }
+    markEdited(dst);
+    return ok({ copied: planned.map(({ dstBank, dstNumber }) => ({ dstBank, dstNumber })) });
   };
 
   window.resetProgram = (datasetId, bank, number) => {

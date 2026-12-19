@@ -336,7 +336,12 @@ function showRowContextMenu(ev, items) {
 // one (Combis have no engine type of their own, see PcgFile.h's
 // ProgramBankType doc comment), so pane-combi-editor.js's own refreshBankButtons()
 // just omits it and buttons stay plain.
-function renderBankFilterRow(container, bankNames, present, filterSet, onToggle, getBankType) {
+// `onAbsentClick(ev, bank)` is optional too: with it, a bank the file leaves
+// out keeps its greyed-out look (`is-absent`) but stays clickable and calls
+// it -- the Programs table's "Init bank as HD-1/EXi" menu (2026-12-19). A
+// `disabled` button gets no click at all. Without it (Combis) such a button
+// stays disabled.
+function renderBankFilterRow(container, bankNames, present, filterSet, onToggle, getBankType, onAbsentClick) {
   container.innerHTML = "";
   bankNames.forEach((name, bank) => {
     const isPresent = present.has(bank);
@@ -345,6 +350,16 @@ function renderBankFilterRow(container, bankNames, present, filterSet, onToggle,
     btn.className = "button is-small bank-filter-button";
     const bankType = getBankType && getBankType(bank);
     btn.textContent = bankType != null ? `${name} (${programBankTypeName(bankType)})` : name;
+    if (!isPresent && onAbsentClick) {
+      btn.classList.add("is-absent");
+      btn.title = "Not in this file -- click to add it as an empty bank";
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();  // the menu's own outside-click close must not fire for this click
+        onAbsentClick(ev, bank);
+      });
+      container.appendChild(btn);
+      return;
+    }
     btn.disabled = !isPresent;
     if (isPresent && filterSet.has(bank)) btn.classList.add("is-link");
     btn.addEventListener("click", () => {
@@ -512,10 +527,25 @@ function confirmResetEntries(count) {
   });
 }
 
-// The header-row "⋯" that opens resetVisibleEntries() above -- appended as
-// the last <th> of `table`'s header row.
-function appendResetAllHeaderMenu(table, onResetAll) {
-  table.querySelector("thead tr").appendChild(menuCell([{ label: "Reset all entries…", onSelect: onResetAll }], "th"));
+// The header-row "⋯" (Reset all entries, and on Programs the copy to the
+// other pane) -- appended as the last <th> of `table`'s header row. Only
+// when the table shows rows: everything in it acts on the visible rows, so
+// with none (e.g. no bank selected) it would offer nothing (2026-12-19). An
+// empty <th> keeps the column then. `items` as menuCell()'s.
+function appendTableHeaderMenu(table, rowCount, items) {
+  const headerRow = table.querySelector("thead tr");
+  if (rowCount > 0) {
+    headerRow.appendChild(menuCell(items, "th"));
+    return;
+  }
+  const th = document.createElement("th");
+  th.className = "row-menu-cell";
+  headerRow.appendChild(th);
+}
+
+// The header menu's "Reset all entries" item, opening resetVisibleEntries().
+function resetAllHeaderItem(onResetAll) {
+  return { label: "Reset all entries…", onSelect: onResetAll };
 }
 
 // A row's own "more actions" menu -- a small "⋯" button in its own trailing
@@ -571,6 +601,9 @@ function createLibraryPanels(
     onSwapProgram,
     onMoveProgram,
     onCompactProgramBank,
+    onAddProgramBank,
+    getOppositeDatasetId,
+    onCopyPrograms,
     onJumpToInstrument,
     onJumpToSetlist,
     onRefreshOppositeLibrary,
@@ -740,7 +773,11 @@ function createLibraryPanels(
 
   const programsPanel = createProgramsPanel(
     { panelTable: panelTables.programs, bankFilterRow: bankFilterRows.programs, selectControlRow: selectControlRows.programs },
-    { getDatasetId, getFilterText, getSlotFilter: () => getSlotFilter("programs"), getProgramBankType, onDropProgram, onSwapProgram, onMoveProgram, onCompactProgramBank, onJumpToSetlist, onJumpToInstrument, log, showToast }
+    {
+      getDatasetId, getFilterText, getSlotFilter: () => getSlotFilter("programs"), getProgramBankType, onDropProgram, onSwapProgram,
+      onMoveProgram, onCompactProgramBank, onAddProgramBank, getOppositeDatasetId, onCopyPrograms, onJumpToSetlist, onJumpToInstrument,
+      log, showToast,
+    }
   );
 
   const duplicatesPanel = createDuplicatesPanel(
@@ -896,7 +933,7 @@ function createLibraryPanels(
   };
 }
 
-function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, onMoveProgram, onCompactProgramBank, onCopySetlist, getOpposite, log, showToast }) {
+function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, onMoveProgram, onCompactProgramBank, onAddProgramBank, onCopyPrograms, onCopySetlist, getOpposite, log, showToast }) {
   root.innerHTML = `
     <div class="pane-header">
       <div class="pane-header-row dataset-select-row">
@@ -1259,6 +1296,12 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
     onSwapProgram,
     onMoveProgram,
     onCompactProgramBank,
+    onAddProgramBank,
+    getOppositeDatasetId: () => {
+      const opposite = getOpposite();
+      return opposite ? opposite.getCurrentDatasetId() : null;
+    },
+    onCopyPrograms,
     onJumpToInstrument: jumpToInstrument,
     onJumpToSetlist: jumpToSetlistEntry,
     onRefreshOppositeLibrary: refreshOppositeLibrary,
@@ -1268,6 +1311,20 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
     getDatasetId: getCurrentDatasetId,
     log,
   });
+
+  // The library tables again, after a write into this dataset. Re-reads the
+  // bank types too: a bank may have been added (cheap, one bridge call).
+  async function refreshLibrary() {
+    await refreshProgramBankTypes();
+    await libraryPanels.refresh();
+    updateCategoryTabAvailability();
+  }
+
+  async function refreshAfterBankAdded() {
+    await refreshLibrary();
+    await setlistPanel.refreshEntries();  // Set List slots playing the bank now show its Init names
+    await internalsPanel.onDatasetChanged();  // the chunk list changed
+  }
 
   // Displays an already-open dataset in this pane -- called both right after
   // a fresh file drop (a new dataset) and when the dataset-select's change
@@ -1466,7 +1523,11 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
     // Exposed so app.js's onDropProgram can re-fetch this pane's Programs
     // table after a Program copy lands in it -- same "which pane(s) need
     // refreshing" need as refreshEntries above, just for the library view.
-    refreshLibrary: libraryPanels.refresh,
+    refreshLibrary,
+    // After a bank was added (app.js's onAddProgramBank): the whole file was
+    // re-read, so everything this pane shows of it is read again -- the
+    // filters stay.
+    refreshAfterBankAdded,
     getCurrentDatasetId,
     // Exposed so the OPPOSITE pane's Setlist header menu copy items
     // (createSetlistPanel's getOpposite() callback, app.js wires it) can

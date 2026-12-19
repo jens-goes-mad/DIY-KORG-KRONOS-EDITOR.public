@@ -437,6 +437,22 @@ public:
     // resolveDuplicateProgram() does.
     choc::value::Value resetProgram(const choc::value::ValueView& args);
 
+    // [datasetId, bank, bankType (0 HD-1, 1 EXi)] -> {ok} or {ok:false,
+    // error}. Adds a Program bank the file leaves out, filled with 128 copies
+    // of the matching Init Program template (the same files resetProgram()
+    // reads) -- the Programs table's greyed-out bank buttons. See
+    // PcgFile::addProgramBank(). The whole file is re-read: callers refresh
+    // everything shown for this dataset.
+    choc::value::Value addProgramBank(const choc::value::ValueView& args);
+
+    // [srcDatasetId, dstDatasetId, placements: [{srcBank, srcNumber, dstBank,
+    // dstNumber?}]] -> {ok, copied: [{dstBank, dstNumber}]} or {ok:false,
+    // error, failedIndex, failedDstNumber}. Several Programs at once, all or
+    // nothing; dstNumber left out (or -1) = the bank's next empty slot. Also
+    // refused when a source or destination slot is open in an editor (same
+    // rule as copyProgram()). See PcgFile::copyPrograms().
+    choc::value::Value copyPrograms(const choc::value::ValueView& args);
+
     // [datasetId, bankA, numberA, bankB, numberB] -> {ok, setlistRefsRepointed}
     // or {ok:false, error}. Swaps two Combis' entire content (same or
     // different bank) and repoints every Set List slot referencing either

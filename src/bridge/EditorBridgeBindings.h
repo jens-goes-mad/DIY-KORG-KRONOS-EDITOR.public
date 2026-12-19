@@ -137,6 +137,8 @@ void bindEditorBridgeFunctions(Binder& binder, EditorBridge& bridge) {
         return bridge.resolveDuplicateProgram(args);
     });
     view.bind("resetProgram", [&bridge](const choc::value::ValueView& args) { return bridge.resetProgram(args); });
+    view.bind("addProgramBank", [&bridge](const choc::value::ValueView& args) { return bridge.addProgramBank(args); });
+    view.bind("copyPrograms", [&bridge](const choc::value::ValueView& args) { return bridge.copyPrograms(args); });
     view.bind("resolveDuplicateCombis", [&bridge](const choc::value::ValueView& args) {
         return bridge.resolveDuplicateCombis(args);
     });

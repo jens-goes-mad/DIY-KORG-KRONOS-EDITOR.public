@@ -191,4 +191,17 @@ run(async () => {
   for (const c of await mock.listCombis(1)) for (const t of c.timbres) if (!t.isDefault) mockRefs.push(t.number);
   check("mock: every Program reference still has an integer number",
     mockRefs.filter((n) => !Number.isInteger(n)).length, 0);
+
+  // addProgramBank: the real synthetic file can only refuse (empty DIV1);
+  // the mock refuses a bank it already has -- the refusals are compared.
+  same("addProgramBank refused", await real.addProgramBank(2, 5, 0), await mock.addProgramBank(2, 0, 0));
+  // copyPrograms within #2: a refusal (slot 0 is taken on both sides), then
+  // one copy into the bank's next empty slot.
+  // Sources differ: the mock's 0/2 is an "Init Program" (empty), its 0/4 not.
+  same("copyPrograms refused",
+    await real.copyPrograms(2, 2, [{ srcBank: 0, srcNumber: 2, dstBank: 0, dstNumber: 0 }]),
+    await mock.copyPrograms(2, 2, [{ srcBank: 0, srcNumber: 4, dstBank: 0, dstNumber: 0 }]));
+  same("copyPrograms",
+    await real.copyPrograms(2, 2, [{ srcBank: 0, srcNumber: 2, dstBank: 0 }]),
+    await mock.copyPrograms(2, 2, [{ srcBank: 0, srcNumber: 4, dstBank: 0 }]));
 });

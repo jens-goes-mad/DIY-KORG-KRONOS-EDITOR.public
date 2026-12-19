@@ -2547,6 +2547,210 @@ std::optional<PcgFile::ProgramCopyError> PcgFile::placeProgramRecord(const std::
     return std::nullopt;
 }
 
+namespace {
+
+void putU32BE(std::vector<uint8_t>& data, size_t offset, uint32_t value) {
+    data[offset] = static_cast<uint8_t>(value >> 24);
+    data[offset + 1] = static_cast<uint8_t>(value >> 16);
+    data[offset + 2] = static_cast<uint8_t>(value >> 8);
+    data[offset + 3] = static_cast<uint8_t>(value);
+}
+
+// A Program bank's ID in its bank header (format doc §2.2): INT-A..E 0-4,
+// INT-F 0x8000, USER-A + k 0x20000 + k.
+uint32_t programBankId(int bank) {
+    if (bank < 5) return static_cast<uint32_t>(bank);
+    if (bank == 5) return 0x8000;
+    return 0x20000 + static_cast<uint32_t>(bank - 6);
+}
+
+// dwX in every Program bank chunk (PBK1 and MBK1 alike) of all 18 real PCGs
+// at hand is 00 05 00 xx (format doc §1.3); xx, the low byte, is the checksum.
+constexpr uint32_t kProgramBankDwX = 0x00050000;
+
+constexpr uint32_t kRecordsPerProgramBank = 128;
+
+}  // namespace
+
+PcgFile::ResetProgramResult PcgFile::addProgramBank(int bank, ProgramBankType type,
+                                                    const std::vector<uint8_t>& initRecord) {
+    ResetProgramResult result;
+    if (bank < 0 || bank >= kProgramBankCount) {
+        result.error = "No such Program bank";
+        return result;
+    }
+    if (bankLocation(/*isProgram=*/true, bank) != nullptr) {
+        result.error = "This bank is already in the file";
+        return result;
+    }
+    const char* tag = type == ProgramBankType::Exi ? "MBK1" : "PBK1";
+    if (!classifyProgramBankType(tag, static_cast<uint32_t>(initRecord.size())).tagMatchesStride) {
+        result.error = "The Init Program template (" + std::to_string(initRecord.size()) +
+                       " bytes) isn't a " + (type == ProgramBankType::Exi ? "EXi" : "HD-1") + " Program record";
+        return result;
+    }
+
+    std::vector<ChunkInfo> prg1;
+    collectChunks(data_, 16, data_.size(), "PRG1", prg1, 0);
+    std::vector<ChunkInfo> div1;
+    collectChunks(data_, 16, data_.size(), "DIV1", div1, 0);
+    const auto masks = readBankMasks(data_);
+    if (prg1.empty()) {
+        result.error = "This file has no Program section (PRG1) to add a bank to";
+        return result;
+    }
+    if (div1.empty() || !masks) {
+        result.error = "This file has no bank list (DIV1), so a new bank couldn't be numbered";
+        return result;
+    }
+
+    // The bank chunks present, in file order -- the n-th is the n-th set bit
+    // (bankNumbersOf()). A mask that doesn't count them means the banks were
+    // numbered by file order; refuse rather than renumber them.
+    std::vector<ChunkInfo> bankChunks;
+    collectChunks(
+        data_, prg1[0].contentStart, prg1[0].contentEnd,
+        [](const std::string& t) { return t == "MBK1" || t == "PBK1"; }, bankChunks, 0);
+    std::vector<int> maskBanks;
+    for (int b = 0; b < kProgramBankCount; ++b) {
+        if (masks->programs & (1u << b)) maskBanks.push_back(b);
+    }
+    if (maskBanks.size() != bankChunks.size()) {
+        result.error = "This file's bank list (DIV1) doesn't match its Program banks, so a new bank couldn't be numbered";
+        return result;
+    }
+
+    // Before the first bank with a higher number, else after the last bank
+    // (or at the start of PRG1 when there's none).
+    size_t insertAt = prg1[0].contentStart;
+    for (size_t i = 0; i < bankChunks.size(); ++i) {
+        if (maskBanks[i] > bank) {
+            insertAt = bankChunks[i].contentStart - 12;
+            break;
+        }
+        insertAt = bankChunks[i].contentEnd;
+    }
+
+    // The new chunk: header, bank header (format doc §2.2), 128 records.
+    std::vector<uint8_t> chunk(12 + kBankHeaderSize + kRecordsPerProgramBank * initRecord.size());
+    const uint32_t contentSize = static_cast<uint32_t>(chunk.size() - 12);
+    std::memcpy(chunk.data(), tag, 4);
+    putU32BE(chunk, 4, contentSize);
+    putU32BE(chunk, 12, kRecordsPerProgramBank);
+    putU32BE(chunk, 16, static_cast<uint32_t>(initRecord.size()));
+    putU32BE(chunk, 20, programBankId(bank));
+    for (uint32_t i = 0; i < kRecordsPerProgramBank; ++i) {
+        std::copy(initRecord.begin(), initRecord.end(), chunk.begin() + static_cast<long>(24 + i * initRecord.size()));
+    }
+    uint32_t dwX = kProgramBankDwX;
+    if (data_[kChecksumFlagOffset] == 1) {
+        uint8_t sum = 0;
+        for (size_t i = 12; i < chunk.size(); ++i) sum = static_cast<uint8_t>(sum + chunk[i]);
+        dwX |= sum;
+    }
+    putU32BE(chunk, 8, dwX);
+
+    std::vector<uint8_t> data = data_;
+    // DIV1's mask bit (§2.1): banks 0-15 in the low word, 16-19 in the high.
+    const size_t maskOffset = div1[0].contentStart + (bank < 16 ? kDiv1ProgramMaskLowOffset : kDiv1ProgramMaskHighOffset);
+    const uint16_t mask = static_cast<uint16_t>(readU16BE(&data[maskOffset]) | (1u << (bank % 16)));
+    data[maskOffset] = static_cast<uint8_t>(mask >> 8);
+    data[maskOffset + 1] = static_cast<uint8_t>(mask);
+    // The containers around it grow by the whole chunk: PRG1 and PCG1 (byte
+    // 16, the root -- §2). Both sit before the insertion point, so their
+    // offsets don't move.
+    const size_t prg1Header = prg1[0].contentStart - 12;
+    putU32BE(data, prg1Header + 4, readU32BE(&data[prg1Header + 4]) + static_cast<uint32_t>(chunk.size()));
+    putU32BE(data, 16 + 4, readU32BE(&data[16 + 4]) + static_cast<uint32_t>(chunk.size()));
+    data.insert(data.begin() + static_cast<long>(insertAt), chunk.begin(), chunk.end());
+
+    std::string error;
+    if (!loadFromMemory(std::move(data), error)) {
+        // Can't happen for a file that loaded before; reported, not hidden.
+        result.error = "The file didn't read back after adding the bank: " + error;
+        return result;
+    }
+    dirty_ = true;  // loadFromMemory() counts a fresh file as clean
+    result.ok = true;
+    return result;
+}
+
+PcgFile::ProgramsCopyPlan PcgFile::planProgramsCopy(const PcgFile& src,
+                                                    const std::vector<ProgramPlacement>& placements) const {
+    ProgramsCopyPlan plan;
+    plan.placements = placements;
+    std::set<std::pair<int, int>> taken;
+    auto fail = [&plan](size_t index, int dstNumber, std::string error) {
+        plan.error = std::move(error);
+        plan.failedIndex = static_cast<int>(index);
+        plan.failedDstNumber = dstNumber;
+        plan.placements.clear();
+        return plan;
+    };
+
+    for (size_t i = 0; i < plan.placements.size(); ++i) {
+        auto& pl = plan.placements[i];
+        const BankLocation* srcLoc = src.bankLocation(/*isProgram=*/true, pl.srcBank);
+        if (srcLoc == nullptr || pl.srcNumber < 0 || static_cast<uint32_t>(pl.srcNumber) >= srcLoc->numRecords)
+            return fail(i, -1, "no such Program in the source");
+        const auto& srcBankLoc = src.programBankLocations_[static_cast<size_t>(pl.srcBank)];
+        const ProgramInfo* source = src.findProgram(pl.srcBank, pl.srcNumber);
+        if (source == nullptr || looksLikeEmptyProgramName(source->name)) return fail(i, -1, "the source slot is empty");
+
+        const BankLocation* dstLoc = bankLocation(/*isProgram=*/true, pl.dstBank);
+        if (dstLoc == nullptr) return fail(i, -1, "the destination bank isn't in this file");
+        const auto& dstBankLoc = programBankLocations_[static_cast<size_t>(pl.dstBank)];
+        if (dstBankLoc.bankType != srcBankLoc.bankType)
+            return fail(i, -1, "the destination bank is of the other engine type (HD-1/EXi)");
+        if (dstBankLoc.bytesPerRecord != srcBankLoc.bytesPerRecord)
+            return fail(i, -1, "source and destination banks don't share the same record size");
+
+        auto isFree = [&](int number) {
+            const ProgramInfo* target = findProgram(pl.dstBank, number);
+            return target && looksLikeEmptyProgramName(target->name) && !taken.count({pl.dstBank, number});
+        };
+        if (pl.dstNumber < 0) {
+            for (int n = 0; n < static_cast<int>(dstLoc->numRecords); ++n) {
+                if (isFree(n)) {
+                    pl.dstNumber = n;
+                    break;
+                }
+            }
+            if (pl.dstNumber < 0) return fail(i, -1, "no empty slot left in the destination bank");
+        } else {
+            if (static_cast<uint32_t>(pl.dstNumber) >= dstLoc->numRecords)
+                return fail(i, pl.dstNumber, "no such slot in the destination bank");
+            if (taken.count({pl.dstBank, pl.dstNumber}))
+                return fail(i, pl.dstNumber, "two Programs would go into the same slot");
+            if (!isFree(pl.dstNumber)) return fail(i, pl.dstNumber, "the destination slot already holds a Program");
+        }
+        taken.insert({pl.dstBank, pl.dstNumber});
+    }
+    plan.ok = true;
+    return plan;
+}
+
+PcgFile::ProgramsCopyPlan PcgFile::copyPrograms(const PcgFile& src, const std::vector<ProgramPlacement>& placements) {
+    auto plan = planProgramsCopy(src, placements);
+    if (!plan.ok) return plan;
+    // Every destination was checked empty and every source not, so no
+    // destination is a source: a copy within one file reads nothing already
+    // written.
+    for (size_t i = 0; i < plan.placements.size(); ++i) {
+        const auto& pl = plan.placements[i];
+        if (auto error = copyProgramFrom(src, pl.srcBank, pl.srcNumber, pl.dstBank, pl.dstNumber)) {
+            // The plan made every check copyProgramFrom() makes; reported
+            // with how far it got rather than hidden.
+            plan.ok = false;
+            plan.error = "copy stopped after " + std::to_string(i) + " Programs";
+            plan.failedIndex = static_cast<int>(i);
+            plan.failedDstNumber = pl.dstNumber;
+            return plan;
+        }
+    }
+    return plan;
+}
+
 PcgFile::ProgramSwapResult PcgFile::swapPrograms(int bankA, int numberA, int bankB, int numberB) {
     ProgramSwapResult result;
 

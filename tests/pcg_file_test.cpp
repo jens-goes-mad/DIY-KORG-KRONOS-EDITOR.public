@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -3917,6 +3918,20 @@ void testFindProgramDifferencesAcrossFiles() {
         std::vector<uint8_t> within(4960, 7);
         within[3705] = 1;
         CHECK(!kronos::programRecordsMatchForComparison(a.data(), within.data(), within.size(), kronos::ProgramBankType::Hd1, false));
+
+        // Name padding: "Cat" + spaces and "Cat" + NULs are one name (K1
+        // PRELOAD vs K3 INIT, 2026-12-18); "Cat" vs "Cat X" still differ.
+        std::vector<uint8_t> spaces(4960, 7), nuls(4960, 7), longer(4960, 7);
+        for (auto* r : {&spaces, &nuls, &longer}) {
+            std::fill(r->begin(), r->begin() + 24, uint8_t(' '));
+            std::copy_n("Cat", 3, r->begin());
+        }
+        std::fill(nuls.begin() + 3, nuls.begin() + 24, uint8_t(0));
+        std::copy_n(" X", 2, longer.begin() + 3);
+        CHECK_EQ(h(spaces, false), h(nuls, false), "space vs NUL name padding hashes identically");
+        CHECK(kronos::programRecordsMatchForComparison(spaces.data(), nuls.data(), nuls.size(), kronos::ProgramBankType::Exi, false));
+        CHECK(h(spaces, false) != h(longer, false));
+        CHECK(!kronos::programRecordsMatchForComparison(spaces.data(), longer.data(), longer.size(), kronos::ProgramBankType::Exi, false));
     }
     // A short (32-byte) record must not read past its end.
     {
@@ -4437,8 +4452,128 @@ void testBankNumbersFromDiv1() {
     }
 }
 
+// PcgFile::addProgramBank() and copyPrograms() (2026-12-19). The partial-
+// banks fixture above leaves out USER-G (12) and USER-GG (19); both get added
+// with the real Init templates, then Programs are copied between them. The
+// byte-level claim (an added bank is exactly what a full backup holds there)
+// was checked on real files: K3 ALL.PCG with its Init USER-G (HD-1) / USER-BB
+// (EXi) bank cut out, re-added, its records put back -> the saved file equals
+// ALL.PCG byte for byte.
+void testAddProgramBankAndCopyPrograms() {
+    auto readResource = [](const char* name) {
+        std::ifstream file(std::string(EDITOR_RESOURCES_DIR) + "/" + name, std::ios::binary);
+        return std::vector<uint8_t>((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    };
+    const auto hd1 = readResource("Init-Program-HD1.raw");
+    const auto exi = readResource("Init-Program-EXi.raw");
+    const std::vector<uint8_t> narfDiv1 = {
+        0x00, 0x00, 0x00, 0x00, 0xef, 0xff, 0x00, 0x15, 0x00, 0x07, 0x00, 0x15, 0x20, 0x00, 0x00,
+        0x0e, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x0f, 0x01, 0x00,
+        0x00, 0x0f, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x4c, 0x00, 0xff, 0xff, 0x00, 0x00};
+    using Type = kronos::ProgramBankType;
+    const char* path = "pcg_file_test_add_bank_output.tmp";
+
+    auto data = buildPartialBanksPcgFile(narfDiv1);
+    data[8] = 1;  // checksum flag, as in every real file
+    kronos::PcgFile pcg;
+    std::string error;
+    CHECK(pcg.loadFromMemory(data, error));
+    const size_t programsBefore = pcg.programs().size();
+
+    CHECK(!pcg.addProgramBank(11, Type::Hd1, hd1).ok);       // U-F is there
+    CHECK(!pcg.addProgramBank(20, Type::Hd1, hd1).ok);       // no such bank
+    CHECK(!pcg.addProgramBank(12, Type::Hd1, {1, 2, 3}).ok);  // not a Program record
+    CHECK(!pcg.isDirty());
+
+    CHECK(pcg.addProgramBank(12, Type::Hd1, hd1).ok);
+    CHECK(pcg.addProgramBank(19, Type::Exi, exi).ok);
+    CHECK(pcg.isDirty());
+    CHECK(pcg.programBankTypeAt(12) == Type::Hd1);
+    CHECK(pcg.programBankTypeAt(19) == Type::Exi);
+    CHECK_EQ(pcg.programs().size(), programsBefore + 256, "two banks of 128 Init Programs");
+    CHECK_EQ(pcg.decodeProgram(12, 127)->name, std::string("- Init Program (HD1) -"), "U-G holds the HD-1 template");
+    CHECK_EQ(pcg.decodeProgram(19, 0)->name, std::string("- Init Program (EXi) -"), "U-GG holds the EXi template");
+    // The banks around them keep their numbers (DIV1 bits set to match).
+    CHECK_EQ(pcg.decodeProgram(11, 1)->name, std::string("U-F 001"), "U-F unchanged");
+    CHECK_EQ(pcg.decodeProgram(13, 0)->name, std::string("U-AA 000"), "U-AA still bank 13");
+    CHECK_EQ(pcg.decodeProgram(18, 1)->name, std::string("U-FF 001"), "U-FF still bank 18");
+    CHECK_EQ(pcg.combis()[0].bank, 13, "the Combi bank is untouched");
+    CHECK(!pcg.addProgramBank(12, Type::Hd1, hd1).ok);  // now present
+
+    // The saved file reads back the same; every bank's checksum matches,
+    // the new ones' dwX is 00 05 00 <sum> like the Kronos's own.
+    CHECK(pcg.save(path, error));
+    const auto saved = readWholeFile(path);
+    kronos::PcgFile reread;
+    CHECK(reread.loadFromMemory(saved, error));
+    CHECK(reread.programBankTypeAt(19) == Type::Exi);
+    CHECK_EQ(reread.decodeProgram(13, 0)->name, std::string("U-AA 000"), "re-read: U-AA still bank 13");
+    for (const auto& [tag, ok] : chunkChecksumStates(saved, 16, saved.size())) {
+        if (tag == "PBK1" || tag == "MBK1") CHECK(ok);
+    }
+    for (const char* tag : {"PBK1", "MBK1"}) {
+        // The added bank's chunk: the one holding 128 records.
+        for (size_t at = 16; at + 24 <= saved.size(); ++at) {
+            if (std::memcmp(&saved[at], tag, 4) != 0 || saved[at + 15] != 128) continue;
+            CHECK_EQ(saved[at + 8], uint8_t{0x00}, "dwX byte 0");
+            CHECK_EQ(saved[at + 9], uint8_t{0x05}, "dwX byte 1");
+            CHECK_EQ(saved[at + 10], uint8_t{0x00}, "dwX byte 2");
+            break;
+        }
+    }
+    std::remove(path);
+
+    // copyPrograms(): put two named Programs into U-G, copy them to U-G's
+    // next free slots and, from another file, to fixed slots.
+    auto named = [&hd1](const std::string& name) {
+        auto record = hd1;
+        std::fill(record.begin(), record.begin() + 24, uint8_t{0});
+        std::copy(name.begin(), name.end(), record.begin());
+        return record;
+    };
+    CHECK(pcg.putProgramRecordBytes(12, 0, named("Piano A")));
+    CHECK(pcg.putProgramRecordBytes(12, 2, named("Piano B")));
+    using Placement = kronos::PcgFile::ProgramPlacement;
+
+    // Next free slots, in slot order, skipping occupied ones (0, 2).
+    auto plan = pcg.planProgramsCopy(pcg, {Placement{12, 0, 12, -1}, Placement{12, 2, 12, -1}});
+    CHECK(plan.ok);
+    if (plan.ok) {
+        CHECK_EQ(plan.placements[0].dstNumber, 1, "first free slot");
+        CHECK_EQ(plan.placements[1].dstNumber, 3, "next free slot after it");
+    }
+
+    // Refusals write nothing.
+    const auto refuse = [&pcg](const kronos::PcgFile& src, std::vector<Placement> placements, int failedIndex) {
+        auto result = pcg.copyPrograms(src, placements);
+        CHECK(!result.ok);
+        CHECK_EQ(result.failedIndex, failedIndex, result.error.c_str());
+    };
+    refuse(pcg, {Placement{12, 0, 12, 5}, Placement{12, 2, 12, 2}}, 1);    // slot 2 holds Piano B
+    refuse(pcg, {Placement{12, 0, 12, 5}, Placement{12, 2, 12, 5}}, 1);    // both into slot 5
+    refuse(pcg, {Placement{12, 0, 12, 5}, Placement{12, 0, 19, 5}}, 1);    // U-GG is EXi
+    refuse(pcg, {Placement{12, 0, 12, 5}, Placement{12, 1, 12, 6}}, 1);    // U-G 001 is empty
+    refuse(pcg, {Placement{12, 0, 12, 5}, Placement{12, 0, 0, 5}}, 1);     // 32-byte fixture bank
+    CHECK_EQ(pcg.decodeProgram(12, 5)->name, std::string("- Init Program (HD1) -"), "nothing written on a refusal");
+
+    auto copied = pcg.copyPrograms(pcg, {Placement{12, 0, 12, -1}, Placement{12, 2, 12, -1}});
+    CHECK(copied.ok);
+    CHECK_EQ(pcg.decodeProgram(12, 1)->name, std::string("Piano A"), "copied into slot 1");
+    CHECK_EQ(pcg.decodeProgram(12, 3)->name, std::string("Piano B"), "copied into slot 3");
+
+    // From another file (the same fixture with U-G added) to fixed slots.
+    kronos::PcgFile other;
+    CHECK(other.loadFromMemory(data, error));
+    CHECK(other.addProgramBank(12, Type::Hd1, hd1).ok);
+    CHECK(other.copyPrograms(pcg, {Placement{12, 0, 12, 100}, Placement{12, 2, 12, 101}}).ok);
+    CHECK_EQ(other.decodeProgram(12, 100)->name, std::string("Piano A"), "cross-file copy, fixed slot");
+    CHECK_EQ(other.decodeProgram(12, 101)->name, std::string("Piano B"), "cross-file copy, fixed slot");
+    CHECK(other.programRecordBytes(12, 100) == pcg.programRecordBytes(12, 0));
+}
+
 int main() {
     testBankNumbersFromDiv1();
+    testAddProgramBankAndCopyPrograms();
     testDecodeProgramFields();
     testClassifyProgramBankType();
     testExiAlgorithmTypeRealTemplates();

@@ -1568,6 +1568,78 @@ choc::value::Value EditorBridge::resetProgram(const choc::value::ValueView& args
     return makeOk();
 }
 
+choc::value::Value EditorBridge::addProgramBank(const choc::value::ValueView& args) {
+    const int datasetId = intArg(args, 0);
+    const int bank = intArg(args, 1);
+    const int bankType = intArg(args, 2);
+
+    auto* file = fileOf(datasetId);
+    if (file == nullptr) return makeError("Dataset " + std::to_string(datasetId) + " has no file loaded");
+    if (bankType != static_cast<int>(kronos::ProgramBankType::Hd1) &&
+        bankType != static_cast<int>(kronos::ProgramBankType::Exi)) {
+        return makeError("Unknown bank type " + std::to_string(bankType) + " (0 = HD-1, 1 = EXi)");
+    }
+    const auto type = static_cast<kronos::ProgramBankType>(bankType);
+
+    const auto initBytes = readResourceFile(type == kronos::ProgramBankType::Exi ? "Init-Program-EXi.raw"
+                                                                                 : "Init-Program-HD1.raw");
+    if (initBytes.empty()) {
+        return makeError("Couldn't read the Init Program template files from " + std::string(EDITOR_RESOURCES_DIR));
+    }
+
+    auto result = file->addProgramBank(bank, type, initBytes);
+    if (!result.ok) return makeError(result.error);
+    return makeOk();
+}
+
+choc::value::Value EditorBridge::copyPrograms(const choc::value::ValueView& args) {
+    const int srcDatasetId = intArg(args, 0);
+    const int dstDatasetId = intArg(args, 1);
+    const auto placements = placementsArg(args, 2);
+
+    auto* srcFile = fileOf(srcDatasetId);
+    if (srcFile == nullptr) return makeError("Source dataset is no longer open.");
+    auto* dstFile = fileOf(dstDatasetId);
+    if (dstFile == nullptr) return makeError("Destination dataset is no longer open.");
+    if (placements.empty()) return makeError("Nothing to copy.");
+
+    auto failed = [](const kronos::PcgFile::ProgramsCopyPlan& plan) {
+        auto value = makeError(plan.error);
+        value.setMember("failedIndex", plan.failedIndex);
+        value.setMember("failedDstNumber", plan.failedDstNumber);
+        return value;
+    };
+
+    // The editor locks (see copyProgram()) need the planned destinations.
+    const auto plan = dstFile->planProgramsCopy(*srcFile, placements);
+    if (!plan.ok) return failed(plan);
+    for (size_t i = 0; i < plan.placements.size(); ++i) {
+        const auto& pl = plan.placements[i];
+        const bool srcLocked = isProgramRecordLocked(srcDatasetId, pl.srcBank, pl.srcNumber);
+        if (srcLocked || isProgramRecordLocked(dstDatasetId, pl.dstBank, pl.dstNumber)) {
+            kronos::PcgFile::ProgramsCopyPlan locked;
+            locked.error = srcLocked ? "the source Program is open in an editor" : "the destination Program is open in an editor";
+            locked.failedIndex = static_cast<int>(i);
+            locked.failedDstNumber = pl.dstNumber;
+            return failed(locked);
+        }
+    }
+
+    const auto result = dstFile->copyPrograms(*srcFile, placements);
+    if (!result.ok) return failed(result);
+
+    auto copied = choc::value::createEmptyArray();
+    for (const auto& pl : result.placements) {
+        auto v = choc::value::createObject("ProgramCopyDestination");
+        v.setMember("dstBank", pl.dstBank);
+        v.setMember("dstNumber", pl.dstNumber);
+        copied.addArrayElement(v);
+    }
+    auto value = makeOk();
+    value.setMember("copied", copied);
+    return value;
+}
+
 choc::value::Value EditorBridge::resetCombi(const choc::value::ValueView& args) {
     const int datasetId = intArg(args, 0);
     const int bank = intArg(args, 1);

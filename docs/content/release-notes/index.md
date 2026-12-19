@@ -15,6 +15,23 @@ A short, user-facing summary of what changed in each tagged release -- not a ful
 log (see [`STATE.md`](https://github.com/jens-goes-mad/DIY-KORG-KRONOS-EDITOR/blob/main/STATE.md)
 in the repo for that level of detail).
 
+## Unreleased
+
+- **Add a missing Program bank**: a greyed-out bank button on the Programs tab (a bank the
+  file doesn't contain) now offers **Init bank as HD-1** / **Init bank as EXi** -- the bank is
+  added with 128 empty Init Programs, with the checksum and bank list the Kronos expects.
+  Loading such a file into the Kronos then replaces that bank there too. Not yet tried on a
+  real Kronos.
+- **Copy visible entries to the other pane** (Programs header **⋯**): copies all Programs the
+  table shows at once -- to the same slots, or to the next empty slots of one bank -- all or
+  nothing.
+- The header **⋯** of the Programs/Combis tables only appears while the table shows rows.
+- **filter Init Programs** checkbox beside None / All / Invert on the Programs tab: hides the
+  empty slots (by name -- Korg's and this app's Init names; their content differs between files).
+- **Cross Dataset: the same name with different padding is no longer "Renamed"**. Korg files
+  fill short Program names with spaces or with zero bytes; two otherwise identical Programs
+  now count as the same sound (Moved / Duplicates) instead of renamed.
+
 ## 0.1.15 (latest)
 
 Everything since 0.1.12 -- 0.1.13 and 0.1.14 were tagged without notes of their own.

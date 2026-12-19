@@ -105,7 +105,26 @@ Setlist** (below).
 
 The **⋯** in the Programs/Combis table header offers **Reset all entries**:
 it resets every row currently shown (after all filters), after one
-confirmation. A Program row's menu also has **Compact bank**: all real
+confirmation. It's only there while the table shows rows. On Programs it
+also offers **Copy visible entries to the other pane**: the rows shown
+(empty slots left out) go into the file open in the other pane -- either
+each to the same bank and number, or all into the next empty slots of one
+bank you pick. Nothing is copied unless all of them fit; a choice that
+can't work is greyed out with the reason.
+
+Beside **None / All / Invert** on the Programs tab, **filter Init
+Programs** hides the empty slots -- recognised by name ("Init Program",
+"Init EXi Program", and this app's "- Init Program (HD1/EXi) -"), since
+their content differs between files.
+
+A greyed-out bank button on the Programs tab is a bank the file doesn't
+contain. Click it for **Init bank as HD-1** or **Init bank as EXi**: the
+bank is added with 128 empty Init Programs of that engine type, ready to
+copy Programs into. Note: once the file has the bank, loading it into the
+Kronos also replaces that bank there (a file without it leaves the
+Kronos's bank alone). Not yet tried on a real Kronos.
+
+A Program row's menu also has **Compact bank**: all real
 Programs of that bank move up in order, the empty slots go to the end, and
 Set List/Combi references follow (experimental -- not yet verified on a
 real Kronos).

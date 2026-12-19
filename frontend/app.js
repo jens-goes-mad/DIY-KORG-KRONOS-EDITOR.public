@@ -355,6 +355,49 @@ async function onCompactProgramBank(datasetId, bank) {
   await refreshPanesAfterProgramRearrange(datasetId, result.setlistRefsRepointed);
 }
 
+// A greyed-out Program bank button's "Init bank as HD-1/EXi"
+// (pane-program-editor.js, which confirms first): adds the bank with 128
+// Init Programs (EditorBridge::addProgramBank()). The whole file was re-read,
+// so every pane showing it reads it again.
+async function onAddProgramBank(datasetId, bank, bankType) {
+  const result = await window.addProgramBank(datasetId, bank, bankType);
+  if (!result.ok) {
+    showToast(`Couldn't add ${PROGRAM_BANK_NAMES[bank]}: ${result.error}`, { isError: true });
+    return;
+  }
+  showToast(`Added ${PROGRAM_BANK_NAMES[bank]} as an ${programBankTypeName(bankType)} bank with 128 Init Programs.`);
+  for (const pane of Object.values(panes)) {
+    if (pane.getCurrentDatasetId() === datasetId) await pane.refreshAfterBankAdded();
+  }
+}
+
+// The Programs header menu's "Copy visible entries to the other pane"
+// (pane-program-editor.js, which asks where): all of them in one call, all
+// or nothing (EditorBridge::copyPrograms()). `programs` are the rows copied,
+// in placement order, for naming a refused one.
+async function onCopyPrograms(srcDatasetId, dstDatasetId, programs, placements) {
+  const result = await window.copyPrograms(srcDatasetId, dstDatasetId, placements);
+  if (!result.ok) {
+    const failed = programs[result.failedIndex];
+    const where = failed
+      ? ` at ${formatBankNumber({ isProgram: true, bank: failed.bank, number: failed.number })} "${failed.name}"` +
+        (result.failedDstNumber >= 0
+          ? ` -> ${formatBankNumber({ isProgram: true, bank: placements[result.failedIndex].dstBank, number: result.failedDstNumber })}`
+          : "")
+      : "";
+    showToast(`Nothing copied -- refused${where}: ${result.error}`, { isError: true });
+    return;
+  }
+  const first = result.copied[0];
+  const last = result.copied[result.copied.length - 1];
+  const label = (c) => formatBankNumber({ isProgram: true, bank: c.dstBank, number: c.dstNumber });
+  showToast(`Copied ${result.copied.length} Program(s) to the other pane's file` +
+    (result.copied.length === 1 ? ` (${label(first)}).` : ` (${label(first)} .. ${label(last)}).`));
+  for (const pane of Object.values(panes)) {
+    if (pane.getCurrentDatasetId() === dstDatasetId) await pane.refreshLibrary();
+  }
+}
+
 // Drop a Program row BEFORE/AFTER another one (pane-program-editor.js's own
 // makeRowDraggable() classify() rejects this gesture outright for a
 // cross-dataset or engine-type-mismatched drag, so `target` is always the
@@ -432,6 +475,8 @@ document.querySelectorAll(".pane").forEach((root) => {
     onSwapProgram,
     onMoveProgram,
     onCompactProgramBank,
+    onAddProgramBank,
+    onCopyPrograms,
     onCopySetlist,
     // Lazy on purpose -- at THIS point in the forEach loop, the opposite
     // pane may not exist in `panes` yet (both panes are created in the same

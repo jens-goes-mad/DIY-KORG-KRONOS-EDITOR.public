@@ -944,6 +944,21 @@ public:
                                      const std::vector<uint8_t>& hd1InitBytes,
                                      const std::vector<uint8_t>& exiInitBytes);
 
+    // Adds Program bank `bank` (0-19), which this file leaves out, as a bank
+    // of `type` holding 128 copies of `initRecord` (the Programs table's
+    // "Init bank as HD-1/EXi" on a greyed-out bank button). Builds what a
+    // full backup has for that bank (format doc §2.1-2.2, §1.3): a PBK1
+    // (HD-1) or MBK1 (EXi) chunk -- count 128, record size, bank ID, the
+    // records; dwX 0x0005 + checksum -- inserted into PRG1 in bank order,
+    // the bank's bit set in DIV1, and PRG1's and PCG1's sizes grown to match.
+    // Then re-reads the whole file (every chunk after the new one moved);
+    // the file counts as edited (isDirty()). Refused (nothing changed) if
+    // the bank is already there, `initRecord` isn't the type's record size,
+    // or the file has no PRG1, no DIV1, or a DIV1 mask that doesn't count
+    // its Program banks (bank numbers then come from file order, and a new
+    // bit would mislabel them).
+    ResetProgramResult addProgramBank(int bank, ProgramBankType type, const std::vector<uint8_t>& initRecord);
+
     // Same shape as ResolveDuplicatesResult, for the three Combi rearrange
     // methods below -- a Combi is only ever referenced by Set List slots
     // (never by anything else -- Combi Timbres reference Programs, never
@@ -1213,6 +1228,28 @@ public:
     // placeProgramRecord().
     CombiRearrangeResult applyCombiCrossDatasetCopy(const CombiCopySource& src, int dstBank, int dstNumber,
                                                      const std::vector<ProgramPlacement>& placements);
+
+    // Several Programs copied from `src` (may be *this) into this file at
+    // once -- the Programs table's "Copy visible entries to the other
+    // pane". A placement with dstNumber -1 takes the next empty slot of
+    // dstBank, in slot order, after any taken earlier in the same batch.
+    // planProgramsCopy() checks everything first and fills in every
+    // dstNumber: the source exists and isn't empty, the destination bank exists and has the
+    // source's engine type and record size, the destination slot is empty
+    // (looksLikeEmptyProgramName()) and no two placements share it.
+    // copyPrograms() re-plans, then writes them all with copyProgramFrom();
+    // nothing is written when any placement fails. `failedIndex` names the
+    // placement that failed (-1 when none), `failedDstNumber` its slot when
+    // known (-1 otherwise).
+    struct ProgramsCopyPlan {
+        bool ok = false;
+        std::string error;
+        int failedIndex = -1;
+        int failedDstNumber = -1;
+        std::vector<ProgramPlacement> placements;  // every dstNumber filled in when ok
+    };
+    ProgramsCopyPlan planProgramsCopy(const PcgFile& src, const std::vector<ProgramPlacement>& placements) const;
+    ProgramsCopyPlan copyPrograms(const PcgFile& src, const std::vector<ProgramPlacement>& placements);
 
     // A Combi in THIS file equivalent to `src`: the same record apart from
     // the bank/number bytes of the Timbres in src.programs, and each of those

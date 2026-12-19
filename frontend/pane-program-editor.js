@@ -120,7 +120,7 @@ function buildSampleList(samples) {
 // keys to keep, or null.
 function createProgramsPanel(
   { panelTable, bankFilterRow, selectControlRow },
-  { getDatasetId, getFilterText, getSlotFilter, getProgramBankType, onDropProgram, onSwapProgram, onMoveProgram, onCompactProgramBank, onJumpToSetlist, onJumpToInstrument, log, showToast }
+  { getDatasetId, getFilterText, getSlotFilter, getProgramBankType, onDropProgram, onSwapProgram, onMoveProgram, onCompactProgramBank, onAddProgramBank, getOppositeDatasetId, onCopyPrograms, onJumpToSetlist, onJumpToInstrument, log, showToast }
 ) {
   let programs = [];
   let expandedProgramKey = null;  // `${bank}-${number}` of the one expanded usage row, if any
@@ -132,6 +132,15 @@ function createProgramsPanel(
   // (refresh()) keeps whatever the user had filtered to instead.
   let programPresentBanks = new Set();
   let programBankFilter = new Set();
+  // "Filter Init Programs" (beside None/All/Invert, 2026-12-19): hides the
+  // empty slots. By name, looksLikeEmptyProgramName() -- the Kronos's "Init
+  // Program"/"Init EXi Program" and this app's "- Init Program (HD1/EXi) -"
+  // alike. Not by content: Init records differ between files (of 377 Init
+  // slots in one real backup only 170 match the known Init bytes, Korg's
+  // Kronos 2 PRELOAD 0 of 192), and one real backup has an unchanged Init
+  // record named "6882489" -- named, so it's a Program to its owner. Kept
+  // across dataset changes, like the name filter.
+  let hideInitPrograms = false;
 
   // Experimental (see STATE.md's multi-window entry) -- opens a separate
   // native window (main.cpp's createEditorWindow(), triggered via
@@ -229,8 +238,145 @@ function createProgramsPanel(
     await onCompactProgramBank(getDatasetId(), bank);
   }
 
+  // A greyed-out bank button (a bank this file leaves out, 2026-12-19):
+  // offers to add it as an empty bank of either engine type.
+  function showAddBankMenu(ev, bank) {
+    showRowContextMenu(ev, [
+      { label: "Init bank as HD-1…", onSelect: () => addBank(bank, 0) },
+      { label: "Init bank as EXi…", onSelect: () => addBank(bank, 1) },
+    ]);
+  }
+
+  // Adds the bank (EditorBridge::addProgramBank(): 128 Init Programs) and
+  // shows it -- its filter button pressed, so the new rows are visible.
+  async function addBank(bank, bankType) {
+    const bankName = PROGRAM_BANK_NAMES[bank];
+    const typeName = programBankTypeName(bankType);
+    const confirmed = await window.showConfirmDialog(
+      `Add ${bankName} to this file as an ${typeName} bank with 128 empty Init Programs? ` +
+        `Only ${typeName} Programs can be copied into it. When this file is loaded into the Kronos, ` +
+        `it then also replaces ${bankName} there (a file without the bank leaves it alone).`,
+      { confirmLabel: "Add bank" }
+    );
+    if (!confirmed) return;
+    programBankFilter.add(bank);
+    await onAddProgramBank(getDatasetId(), bank, bankType);
+  }
+
   function refreshBankButtons() {
-    renderBankFilterRow(bankFilterRow, PROGRAM_BANK_NAMES, programPresentBanks, programBankFilter, () => render(), getProgramBankType);
+    renderBankFilterRow(bankFilterRow, PROGRAM_BANK_NAMES, programPresentBanks, programBankFilter, () => render(), getProgramBankType,
+      getDatasetId() == null ? undefined : showAddBankMenu);
+  }
+
+  // Header menu's "Copy visible entries to the other pane" (2026-12-19):
+  // the visible rows, empty slots left out, into the other pane's file --
+  // each to the same bank and number, or all to one bank's next empty
+  // slots. All or nothing (EditorBridge::copyPrograms()); the plan's pure
+  // parts are in program-copy-plan.js.
+  async function copyVisibleToOpposite(rows) {
+    const dstDatasetId = getOppositeDatasetId();
+    if (dstDatasetId == null) return;
+    const { programs: toCopy, skipped } = programsToCopy(rows, looksLikeEmptyProgramName);
+    if (toCopy.length === 0) {
+      showToast("Nothing to copy: the visible rows are all empty slots.", { isError: true });
+      return;
+    }
+    const dstPrograms = await window.listPrograms(dstDatasetId);
+    const choice = await showCopyProgramsDialog({
+      count: toCopy.length,
+      skipped,
+      sameDataset: dstDatasetId === getDatasetId(),
+      conflicts: sameSlotConflicts(toCopy, dstPrograms, looksLikeEmptyProgramName),
+      banks: copyBankChoices(toCopy, dstPrograms, looksLikeEmptyProgramName),
+    });
+    if (!choice) return;
+    await onCopyPrograms(getDatasetId(), dstDatasetId, toCopy, copyPlacements(toCopy, choice.mode, choice.dstBank));
+  }
+
+  // The copy's one question: same slots, or one bank's next free slots.
+  // Resolves { mode: "same" | "free", dstBank } or null (cancelled). A choice
+  // that can't work is shown but greyed out, with the reason.
+  async function showCopyProgramsDialog({ count, skipped, sameDataset, conflicts, banks }) {
+    const { openModalCard } = await import("./modal-card.js");
+    return new Promise((resolve) => {
+      let result = null;
+      const body = document.createElement("div");
+      body.className = "copy-programs-dialog";
+      const intro = document.createElement("p");
+      intro.textContent =
+        `Copy ${count} Program${count === 1 ? "" : "s"} to the other pane's file` +
+        (skipped ? ` (${skipped} empty slot${skipped === 1 ? "" : "s"} left out)` : "") + ":";
+      body.append(intro);
+
+      const option = (value, text, reason) => {
+        const label = document.createElement("label");
+        label.className = "radio copy-programs-option";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "copy-programs-mode";
+        radio.value = value;
+        radio.disabled = !!reason;
+        label.append(radio, ` ${text}`);
+        if (reason) {
+          const why = document.createElement("span");
+          why.className = "copy-programs-reason";
+          why.textContent = ` -- ${reason}`;
+          label.append(why);
+        }
+        body.append(label);
+        return radio;
+      };
+
+      const sameReason = sameDataset
+        ? "both panes show this file"
+        : conflicts
+          ? `${conflicts} of these slots ${conflicts === 1 ? "is" : "are"} taken, missing or of the other engine type there`
+          : "";
+      const sameRadio = option("same", "Same bank and number", sameReason);
+
+      const fitting = banks.filter((b) => b.fits);
+      const freeReason = banks.length === 0
+        ? "no bank of their engine type there (or they mix HD-1 and EXi)"
+        : fitting.length === 0 ? "no bank there has that many empty slots" : "";
+      const freeRadio = option("free", "Next empty slots in bank", freeReason);
+      const select = document.createElement("select");
+      for (const b of banks) {
+        const opt = document.createElement("option");
+        opt.value = String(b.bank);
+        opt.textContent = `${PROGRAM_BANK_NAMES[b.bank]} (${programBankTypeName(b.bankType)}) -- ${b.free} empty`;
+        opt.disabled = !b.fits;
+        select.append(opt);
+      }
+      if (fitting.length) select.value = String(fitting[0].bank);
+      select.disabled = !!freeReason;
+      const selectWrap = document.createElement("div");
+      selectWrap.className = "select is-small copy-programs-bank";
+      selectWrap.append(select);
+      freeRadio.parentElement.append(" ", selectWrap);
+      select.addEventListener("change", () => (freeRadio.checked = true));
+
+      if (!sameReason) sameRadio.checked = true;
+      else if (!freeReason) freeRadio.checked = true;
+
+      const accept = (dialog) => {
+        if (sameRadio.checked) result = { mode: "same" };
+        else if (freeRadio.checked) result = { mode: "free", dstBank: Number(select.value) };
+        else return;  // nothing possible: only Cancel does anything
+        dialog.close();
+      };
+      openModalCard({
+        title: "Copy visible entries",
+        className: "copy-programs-modal",
+        body,
+        buttons: [
+          { label: "Copy", kind: "is-link", onClick: accept },
+          { label: "Cancel", onClick: (d) => d.close() },
+        ],
+        onEnter: accept,
+        onClose: () => resolve(result),
+        mount: document.getElementById("confirmDialogRoot"),
+      });
+    });
   }
 
   // Wired up once (not re-created per fetch/render) -- see
@@ -244,6 +390,18 @@ function createProgramsPanel(
       render();
     },
   });
+
+  const hideInitLabel = document.createElement("label");
+  hideInitLabel.className = "checkbox hide-init-programs";
+  hideInitLabel.title = 'Hide empty slots: "Init Program", "Init EXi Program", "- Init Program (HD1/EXi) -"';
+  const hideInitBox = document.createElement("input");
+  hideInitBox.type = "checkbox";
+  hideInitBox.addEventListener("change", () => {
+    hideInitPrograms = hideInitBox.checked;
+    render();
+  });
+  hideInitLabel.append(hideInitBox, " filter Init Programs");
+  selectControlRow.appendChild(hideInitLabel);
 
   // Each Set List/Combi usage entry below renders as its own bank-jump-style
   // button (reusing .bank-jump-button's look, same as the Combi Timbre bank
@@ -348,7 +506,9 @@ function createProgramsPanel(
 
   function render() {
     const needle = getFilterText().trim().toLowerCase();
-    const rows = filterBySlots(filterByName(programs, needle), getSlotFilter()).filter((p) => programBankFilter.has(p.bank));
+    const rows = filterBySlots(filterByName(programs, needle), getSlotFilter()).filter(
+      (p) => programBankFilter.has(p.bank) && !(hideInitPrograms && looksLikeEmptyProgramName(p.name))
+    );
 
     panelTable.innerHTML = "";
     const table = document.createElement("table");
@@ -363,7 +523,18 @@ function createProgramsPanel(
       "title=\"HD-1 or EXi -- not yet cross-checked against a real backup, see docs/external/README.md\">Type</th>" +
       "<th title=\"Set List references\">#STL</th>" +
       "<th title=\"Combis using this Program (a Combi playing it in several Timbres counts once)\">#CMB</th></tr></thead><tbody></tbody>";
-    appendResetAllHeaderMenu(table, () => resetAllEntries(rows));
+    appendTableHeaderMenu(table, rows.length, () => {
+      const noOpposite = getOppositeDatasetId() == null;
+      return [
+        resetAllHeaderItem(() => resetAllEntries(rows)),
+        {
+          label: "Copy visible entries to the other pane…",
+          onSelect: () => copyVisibleToOpposite(rows),
+          disabled: noOpposite,
+          title: noOpposite ? "Open a file in the other pane first." : "",
+        },
+      ];
+    });
     const tbody = table.querySelector("tbody");
 
     for (const p of rows) {

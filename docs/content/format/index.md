@@ -356,6 +356,29 @@ slot 0 hit the bank ID. Verified on a real copy (STATE.md #131); the
 decoded content of all 18 real files was identical before and after the fix.
 Set List slots (SBK1) were additionally misplaced, see §4.2.
 
+### 2.3 Adding a Program bank — CONFIRMED byte for byte (2026-12-19)
+
+A bank a file leaves out can be added with what §1.3, §2.1 and §2.2 already
+say -- nothing else in the file names the banks:
+
+- a `PBK1` (HD-1) or `MBK1` (EXi) chunk inside `PRG1`, between the banks
+  with the next lower and higher number (bank chunks are in bank order);
+- its content: count 128, record size 4960, the bank ID (§2.2), 128 records;
+- `dwX` = `00 05 00 xx`, `xx` the content checksum (§1.3) -- `00 05 00` in
+  every Program bank of all 18 real files, HD-1 and EXi alike;
+- the bank's bit set in `DIV1` (§2.1);
+- `PRG1`'s and `PCG1`'s sizes grown by the chunk's 12 + content bytes. The
+  16-byte file header holds no size.
+
+A Kronos itself fills an unused user bank of a full backup with 128
+identical records, "Init Program" (HD-1) or "Init EXi Program". Checked by a
+round trip on a real full backup: an HD-1 bank (USER-G) and, separately, an
+EXi bank (USER-BB) cut out (chunk removed, DIV1 bit cleared, sizes shrunk)
+and added again this way, with the cut bank's own records put back, gives
+the original file **byte for byte**. The app's "Init bank as HD-1/EXi" fills
+the bank with its own Init templates (`resources/Init-Program-*.raw`) instead;
+such a file hasn't been loaded on a Kronos yet.
+
 ## 3. SDB1 -- Set List names — CONFIRMED
 
 Found by grepping a real backup for known Set List/song names directly
@@ -924,6 +947,11 @@ Program over all 4960). **Still not explained:** other differences between same-
 e.g. a recurring rotating bit pattern (`40 20 10 08 04 02 81`) in otherwise unused regions
 inside the 3706 -- not masked, without a decoded reason hiding them would be a guess.
 
+**Name padding varies -- CONFIRMED 2026-12-18.** A name shorter than 24 characters is padded
+with spaces in some files and with NULs in others: Korg's factory "Cat On aMoJo V2" is padded
+with spaces in one factory PCG and with NULs in another, the records otherwise identical. The
+comparison hash therefore treats both paddings as the same name.
+
 ### 5.8 HD-1 multisample references -- which sample bank a Program plays, CONFIRMED 2026-09-28
 
 An HD-1 Program names every multisample it plays by **bank UUID + multisample number**, per
@@ -991,7 +1019,10 @@ full list ("The Kalimba" -> ROM 076 Kalimba, "Orchestral Celesta" -> 090 Celesta
 lists its bank as `9ff2d166-15a3-41d2-8e96-120b5196ff36`
 (bit 0 clear) with MS0/1, 2/3, 4/5, 6/7, 8/9 as `-L`/`-R` pairs; every backup that uses it (about
 60 real PCG files) stores `...ff37` with MS
-Numbers 0, 2, 4, 6, 8 only -- never `ff36`, never an odd number. So any lookup of a Program's bank
+Numbers 0, 2, 4, 6, 8 only -- never `ff36`, never an odd number. One exception seen (2026-12-16): a
+Program in a third-party file references an `-R` multisample with the stereo bit set, next to
+others using its `-L` -- what the Kronos plays then is unknown, so "stereo" alone doesn't tell
+which number is the partner. So any lookup of a Program's bank
 UUID in a KSC (§5.9) must ignore bit 0, as `classifyMultisampleBankUuid()` already does for the
 legacy form.
 
@@ -1061,7 +1092,22 @@ What was checked, and how:
   44100, 167 at 48000), then not-yet-decoded bytes, then 16-bit big-endian PCM (confirmed by ear,
   2026-09-22). No compression.
 
-Nothing in this app reads these files yet; see STATE.md for the plan. Open points: §8 #16.
+**Korg's EXs127+ libraries ship as name lists only** (checked on EXs272 "KApro Showcase"):
+Korg's `EXs272 KApro Showcase.KSC` has only `#>` lines: the bank line
+`#>uuid:fb8e96d4-cef2-4d42-a1df-4c2537cf0cb6.54.0.KApro Showcase` (54 MS, no DS) and one
+`#>>uuid:...MS<n>.1.0.<name>` line per multisample -- no `#uuid:` load line. The audio is
+installed on the unit itself, not shipped as KMP/KSF files. The bank line isn't always last:
+it comes first there, last in a third-party manifest.
+
+**A full save on the unit writes both kinds at once** (checked on one Kronos 3 save): `<name>.KSC`
+is a load script (`#uuid:` + 2 KMPs + their `#>User.0.2.` lines) followed by the same `#>EXS<e>`
+name lines as `PRELOAD.KSC`; `<name>/` holds those 2 KMPs ("NewMS 000" `-L`/`-R`, 8 KB);
+`<name>_UserBank.KSC` names them, with a bank line named after the save. No Program in the
+saved PCG references that bank's UUID -- its 30 Sampling-mode Programs still point at Old RAM.
+Reading (not verified): the save stores the sample RAM as a new bank named after the save.
+
+The public app parses all three KSC kinds (`parseKsc()`, `src/kronos/KscFile.h`) but doesn't
+read KMP/KSF audio. Open points: §8 #16.
 
 ### 5.10 Drum Kit and Wave Sequence references — CONFIRMED (2026-12-06)
 
@@ -1089,6 +1135,14 @@ UUID layout of §5.8; on today's files both references sit in the zone's
 Both are references **into whatever the unit holds**: a commercial sound
 pack has 284 Wave Sequence references, 264 to sequences the pack doesn't
 contain, and two full backups (Kronos 1 and 3) hold no Drum Kits at all (no `DKT1`), yet 51 of their Programs play kits.
+
+**Wave Sequences play sample banks too** (checked 2026-12-19). In Korg's 2015 factory
+`PRELOAD.PCG`, the 32 KApro Programs in U-DD 000-031 mostly play Wave Sequences 470-501
+(WS bank U-DD, "KA R.R. Solo Strings 1" ...); only 5 of them name EXs272 in their own zones.
+All 32 sequences of WS U-DD hold the EXs272 bank UUID -- 245 times, at record offset 41 and
+every 34 bytes after it (2216-byte records); the INT, U-A and U-F sequences never do. So a
+Program's sample needs include those of the sequences it plays. The rest of a step's layout
+is not decoded, and the app doesn't follow sample references through sequences yet.
 
 ## 6. Combi Timbre references — CONFIRMED (Program refs), status byte CONFIRMED
 
@@ -1654,7 +1708,11 @@ Recorded here for later, even though nothing below is wired into
     Added 2026-10-14 (§5.9): the 6 bytes before each KMP `RLP1` filename
     (key range?), the KMP `SKIPPEDSAMPL` zones, the KSF `SMD1` bytes between
     sample rate and PCM, the `0.2` / `1.0` fields in KSC lines, and why
-    PRELOAD.KSC lists only part of each EXs library.
+    PRELOAD.KSC lists only part of each EXs library. Added 2026-12-19: how a stereo MS Number
+counts in a generated-UUID **Korg EXs127+** bank -- the user-bank rule (`-L` number) or the
+ROM/EXs1-126 rule (index among stereo pairs); a factory KApro Program plays EXs272 MS 6 with
+the stereo flag, and the two rules name different multisamples there. Also: the Wave Sequence
+step layout around the bank UUID (§5.10).
 17. **Set List name / Comment length limits on real hardware -- UNCONFIRMED**
     (the project owner's recollection, 2026-08-07, moved here from STATE.md
     on 2026-09-30): a slot's name (SDB1, §3) is single-line and truncated at

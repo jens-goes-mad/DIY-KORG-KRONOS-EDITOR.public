@@ -77,7 +77,8 @@ uint64_t hashProgramRecord(const uint8_t* record, size_t recordSize);
 // bytes (Korg's HD-1 Program size; the 4960-byte record's rest holds
 // leftovers that differ between copies of the same sound). So the same
 // sound at a different slot or in another instrument's backup hashes
-// identically. `type` is the Program's engine (its bank's). `ignoreName`
+// identically. The name's padding (NULs or spaces after it) doesn't count
+// either: Korg's files use both. `type` is the Program's engine (its bank's). `ignoreName`
 // also leaves out the name field (same sound, different name). Not a
 // replacement for hashProgramRecord(): in-file features keep using
 // ProgramInfo::contentHash (byte-exact).

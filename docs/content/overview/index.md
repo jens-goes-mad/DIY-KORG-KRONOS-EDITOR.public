@@ -70,7 +70,8 @@ Program/Combi instrument-name cross-reference, Combi Timbre-to-Program reference
 Timbre's on/off status, MIDI channel and Volume) with
 all 20 Program banks' raw bank codes now confirmed (Set List Program slots use the same codes),
 and which banks a file contains read from the file itself, so sound packs that leave out banks
-in the middle (e.g. USER-G) show every bank under its real name -- cross-checked against Korg's own SysEx
+in the middle (e.g. USER-G) show every bank under its real name -- and such a missing bank can be
+added as an empty one, built exactly like a full backup's (checked byte for byte) -- cross-checked against Korg's own SysEx
 documentation and an independent third-party reverse-engineering effort where either exists,
 never trusted blindly. Which specific EXi synthesis engine (AL-1, CX-3, STR-1, MS-20EX,
 PolysixEX, MOD-7, SGX-2, EP-1) an individual EXi Program uses is confirmed too, byte-verified

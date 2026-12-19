@@ -482,7 +482,7 @@ function createCombisPanel(
       colgroupHtml([1.6, 3, null, 0.9, 0.8]) +
       "<thead><tr><th>Bank</th><th>Name</th><th>Set Lists</th>" +
       "<th title=\"Set List references\">#STL</th></tr></thead><tbody></tbody>";
-    appendResetAllHeaderMenu(table, () => resetAllEntries(rows));
+    appendTableHeaderMenu(table, rows.length, [resetAllHeaderItem(() => resetAllEntries(rows))]);
     const tbody = table.querySelector("tbody");
 
     for (const c of rows) {

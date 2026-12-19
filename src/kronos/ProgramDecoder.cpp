@@ -66,9 +66,25 @@ uint64_t hashProgramRecord(const uint8_t* record, size_t recordSize) {
 //    2026-12-10 on a library of 1,993 HD-1 Programs from 9 real files: 1,145
 //    carry non-zero bytes past 3706, and comparing only the 3706 merges 645
 //    of them into 643 groups -- every group one name (STATE.md #136).
+//  - the name's padding: trailing NULs and spaces read as the same name
+//    (decodeProgramFields() trims both). Checked 2026-12-18, K1's
+//    PRELOAD.PCG vs K3/INIT.PCG: "Cat On aMoJo V2" is byte-identical in both
+//    but for space vs NUL padding, and was reported as renamed.
 // `ignoreName` additionally leaves out the 24-byte name field (bytes 0..23).
 namespace {
 constexpr size_t kHd1ProgramSize = 3706;
+
+// Length of the name without its trailing NUL/space padding.
+size_t trimmedNameLength(const uint8_t* record, size_t recordSize) {
+    size_t len = std::min(recordSize, kNameOffset + kNameLength) - kNameOffset;
+    while (len > 0 && (record[kNameOffset + len - 1] == 0 || record[kNameOffset + len - 1] == ' ')) --len;
+    return len;
+}
+
+// The byte as compared: name padding reads as 0.
+uint8_t comparedByte(const uint8_t* record, size_t i, size_t nameLength) {
+    return i >= kNameOffset + nameLength && i < kNameOffset + kNameLength ? 0 : record[i];
+}
 
 size_t comparedProgramSize(size_t recordSize, ProgramBankType type) {
     return type == ProgramBankType::Hd1 ? std::min(recordSize, kHd1ProgramSize) : recordSize;
@@ -85,9 +101,10 @@ bool isComparedProgramByte(size_t i, bool ignoreName) {
 uint64_t hashProgramRecordForComparison(const uint8_t* record, size_t recordSize, ProgramBankType type, bool ignoreName) {
     uint64_t hash = 0xcbf29ce484222325ULL;
     const size_t size = comparedProgramSize(recordSize, type);
+    const size_t nameLength = trimmedNameLength(record, recordSize);
     for (size_t i = 0; i < size; ++i) {
         if (!isComparedProgramByte(i, ignoreName)) continue;
-        hash ^= record[i];
+        hash ^= comparedByte(record, i, nameLength);
         hash *= 0x100000001b3ULL;
     }
     return hash;
@@ -96,8 +113,9 @@ uint64_t hashProgramRecordForComparison(const uint8_t* record, size_t recordSize
 bool programRecordsMatchForComparison(const uint8_t* a, const uint8_t* b, size_t recordSize, ProgramBankType type,
                                       bool ignoreName) {
     const size_t size = comparedProgramSize(recordSize, type);
+    const size_t nameA = trimmedNameLength(a, recordSize), nameB = trimmedNameLength(b, recordSize);
     for (size_t i = 0; i < size; ++i)
-        if (isComparedProgramByte(i, ignoreName) && a[i] != b[i]) return false;
+        if (isComparedProgramByte(i, ignoreName) && comparedByte(a, i, nameA) != comparedByte(b, i, nameB)) return false;
     return true;
 }
 

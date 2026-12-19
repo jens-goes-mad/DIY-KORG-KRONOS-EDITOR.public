@@ -963,6 +963,17 @@ td.has-comment {
   min-width: 4.5em;
 }
 
+/* "filter Init Programs" (Programs only, pane-program-editor.js), right of
+   None/All/Invert. */
+.select-control-row .hide-init-programs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
 /* Programs/Combis toolbar (pane.js's createLibraryPanels()): two equal Bulma
    columns -- name filter + None/All/Invert | "Cross Dataset" label + dropdown.
    Bulma's column gap zeroed (same as .panes.columns above -- its padding/
@@ -1044,6 +1055,30 @@ td.has-comment {
    would still just hug its own label inside a wider cell. */
 .bank-filter-button {
   width: 100%;
+}
+
+/* A bank the file leaves out, on the Programs bank row (2026-12-19): looks
+   like Bulma's disabled button but stays clickable -- the click offers to
+   add it ("Init bank as HD-1/EXi", pane-program-editor.js). */
+.bank-filter-button.is-absent {
+  opacity: 0.5;
+  box-shadow: none;
+}
+.bank-filter-button.is-absent:hover {
+  opacity: 0.8;
+}
+
+/* "Copy visible entries" dialog (pane-program-editor.js): one choice per
+   line; a choice that can't work says why. */
+.copy-programs-dialog .copy-programs-option {
+  display: block;
+  margin: 0.5rem 0 0;
+}
+.copy-programs-dialog .copy-programs-reason {
+  opacity: 0.7;
+}
+.copy-programs-dialog .copy-programs-bank {
+  vertical-align: middle;
 }
 
 /* Bank-filter buttons, the pane-visibility bar (Left only/Both/Right only,
