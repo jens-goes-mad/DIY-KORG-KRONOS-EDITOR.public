@@ -325,6 +325,29 @@ function showRowContextMenu(ev, items) {
   }, 0);
 }
 
+// A Program bank the file leaves out: "Init bank as HD-1/EXi" menu, then a
+// confirm, then `onAdd(bankType)` (app.js's onAddProgramBank() in the end:
+// EditorBridge::addProgramBank(), 128 Init Programs). One menu for both
+// places that offer it -- the Programs tab's greyed bank buttons and
+// Internals -> Program banks (2026-12-20).
+function showAddProgramBankMenu(ev, bank, onAdd) {
+  const add = async (bankType) => {
+    const bankName = PROGRAM_BANK_NAMES[bank];
+    const typeName = programBankTypeName(bankType);
+    const confirmed = await window.showConfirmDialog(
+      `Add ${bankName} to this file as an ${typeName} bank with 128 empty Init Programs? ` +
+        `Only ${typeName} Programs can be copied into it. When this file is loaded into the Kronos, ` +
+        `it then also replaces ${bankName} there (a file without the bank leaves it alone).`,
+      { confirmLabel: "Add bank" }
+    );
+    if (confirmed) await onAdd(bankType);
+  };
+  showRowContextMenu(ev, [
+    { label: "Init bank as HD-1…", onSelect: () => add(0) },
+    { label: "Init bank as EXi…", onSelect: () => add(1) },
+  ]);
+}
+
 // Draws one category's bank-filter button row: one toggle per bank name,
 // enabled only if that bank actually has entries in the current dataset
 // (`present`), pressed (Bulma's `is-link` -- there's no dedicated "toggle
@@ -1309,6 +1332,7 @@ function createPane(paneId, root, { onDropEntry, onDropProgram, onSwapProgram, o
   });
   const internalsPanel = createInternalsPanel(internalsContainer, {
     getDatasetId: getCurrentDatasetId,
+    onAddProgramBank,
     log,
   });
 

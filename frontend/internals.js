@@ -14,7 +14,8 @@
 // no import needed.
 //
 // Structure: one Entry per Topic (Top-level chunks / Program banks / Combi
-// banks), reusing the exact same "click a row, an .editor-row appears
+// banks / Sample banks -- every sample bank the HD-1 Programs play, by
+// UUID, added 2026-12-20), reusing the exact same "click a row, an .editor-row appears
 // directly below it" shape pane-program-editor.js's Program usage rows and
 // pane-combi-editor.js's Combi Timbre rows already use (and, one level
 // further, the .editor-row-stack/.accordion-content
@@ -23,12 +24,12 @@
 // being its own one-off. Several topics can be expanded at once (a Set of
 // topic keys), the same "independently toggleable, not one-at-a-time"
 // model a Setlist row's own Color/Comment/Volume sections use. Each
-// topic's detail is currently a single view (chunk badges, or a bank
-// button grid -- see buildBankButtonGrid() below), but is deliberately
-// wrapped the same way a multi-section accordion would be, so a second
-// section -- e.g. an "Initialize bank" action once Phase 1.5 has real
-// ground truth to build it with, see STATE.md -- can be added to a topic
-// later without restructuring this shell.
+// topic's detail is currently a single view (chunk badges, a bank button
+// grid -- see buildBankButtonGrid() below, whose missing Program banks
+// open the shared "Init bank as HD-1/EXi" menu -- or the sample bank
+// table), but is deliberately wrapped the same way a multi-section
+// accordion would be, so a second section can be added to a topic later
+// without restructuring this shell.
 //
 // A bank's `index` is its real bank number, read from the file's DIV1
 // bank masks (2026-11-15, see PcgFile.cpp's bankNumbersOf()) -- a file can
@@ -54,9 +55,10 @@ const INTERNALS_TOPICS = [
   { key: "chunks", title: "Top-level chunks" },
   { key: "programBanks", title: "Program banks (PRG1)" },
   { key: "combiBanks", title: "Combi banks (CMB1)" },
+  { key: "sampleBanks", title: "Sample banks (UUID)" },
 ];
 
-function createInternalsPanel(container, { getDatasetId, log }) {
+function createInternalsPanel(container, { getDatasetId, onAddProgramBank, log }) {
   container.innerHTML = `
     <div class="internals-body">
       <div class="internals-empty help">${NO_DATASET_MESSAGE}</div>
@@ -127,12 +129,11 @@ function createInternalsPanel(container, { getDatasetId, log }) {
   // an engine type is known) -- but different semantics, since this isn't
   // a filter: Present = deactivated (a real button, nothing to do, this
   // bank already has data), Missing = enabled (styled `is-warning` to read
-  // as "needs attention"), a future click target for initializing that
-  // bank once Phase 1.5 has real ground truth to build that with (see
-  // STATE.md) -- NOT YET implemented, so today's click just says so via
-  // the same showToast() this app already uses for "not available yet"
-  // feedback (pane.js's cross-pane edit-lock message).
-  function buildBankButtonGrid(names, present) {
+  // as "needs attention"). A missing Program bank opens the same "Init bank
+  // as HD-1/EXi" menu as the Programs tab's greyed bank buttons (pane.js's
+  // showAddProgramBankMenu(), 2026-12-20); `onAddMissing` is that path, and
+  // null for Combis -- adding a Combi bank isn't built, the click says so.
+  function buildBankButtonGrid(names, present, onAddMissing) {
     const byIndex = new Map(present.map((b) => [b.index, b]));
     const wrap = document.createElement("div");
     wrap.className = "internals-bank-groups";
@@ -149,10 +150,13 @@ function createInternalsPanel(container, { getDatasetId, log }) {
         btn.disabled = isPresent;
         btn.title = isPresent
           ? `${name}: present -- already has data`
-          : `${name}: missing -- click to initialize (not yet implemented)`;
+          : onAddMissing
+            ? `${name}: not in this file -- click to add it as an HD-1 or EXi bank`
+            : `${name}: not in this file -- adding a Combi bank isn't built yet`;
         if (!isPresent) {
-          btn.addEventListener("click", () => {
-            showToast(`Initializing "${name}" isn't built yet -- see STATE.md.`);
+          btn.addEventListener("click", (ev) => {
+            if (onAddMissing) onAddMissing(ev, index);
+            else showToast(`Adding Combi bank "${name}" isn't built yet.`);
           });
         }
         rowEl.appendChild(btn);
@@ -163,22 +167,65 @@ function createInternalsPanel(container, { getDatasetId, log }) {
   }
 
   function buildProgramBankDetail(present) {
-    return buildBankButtonGrid(PROGRAM_BANK_NAMES, present);
+    return buildBankButtonGrid(PROGRAM_BANK_NAMES, present, (ev, bank) =>
+      showAddProgramBankMenu(ev, bank, (bankType) => onAddProgramBank(getDatasetId(), bank, bankType)));
   }
 
   function buildCombiBankDetail(present) {
-    return buildBankButtonGrid(COMBI_BANK_NAMES, present);
+    return buildBankButtonGrid(COMBI_BANK_NAMES, present, null);
+  }
+
+  // Every sample bank the file's HD-1 Programs play, by bank ID (format
+  // doc §5.8; labels from multisample-names.js). What the Kronos needs:
+  // ROM is always there; EXs libraries and user banks must be loaded.
+  function buildSampleBankDetail(banks) {
+    const wrap = document.createElement("div");
+    wrap.className = "internals-sample-banks";
+    if (banks.length > 0) {
+      const table = document.createElement("table");
+      table.className = "table is-fullwidth is-narrow internals-sample-bank-table";
+      table.innerHTML =
+        '<colgroup><col style="width:20%"><col style="width:40%"><col style="width:10%"><col style="width:30%"></colgroup>' +
+        "<thead><tr><th>Bank</th><th>Bank ID (UUID)</th><th>Programs</th><th>Multisamples</th></tr></thead>";
+      const body = document.createElement("tbody");
+      for (const bank of banks) {
+        const tr = document.createElement("tr");
+        const multisamples = sampleBankMultisamplesText(bank, 12);
+        const cells = [sampleBankLabel(bank), bank.bankId, String(bank.programs), multisamples.text];
+        for (const text of cells) {
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.appendChild(td);
+        }
+        tr.children[1].className = "internals-bank-id";
+        tr.children[3].className = "internals-ms-list";
+        tr.children[3].title = multisamples.full;
+        body.appendChild(tr);
+      }
+      table.appendChild(body);
+      wrap.appendChild(table);
+    }
+    const note = document.createElement("div");
+    note.className = "usage-note";
+    note.textContent =
+      "From the zones of the file's HD-1 Programs (empty slots skipped). Not counted: multisamples played only " +
+      "through Wave Sequences or Drum Kits, and EXi Programs. A stereo multisample is listed by the number the " +
+      "Program stores. On the Kronos, ROM is always there; EXs libraries and user banks must be installed and loaded.";
+    wrap.appendChild(note);
+    return wrap;
   }
 
   function topicSummary(topic, result) {
     if (topic.key === "chunks") return chunkSummary(result.topLevelChunks);
     if (topic.key === "programBanks") return bankSummary(result.programBanks, PROGRAM_BANK_NAMES);
+    if (topic.key === "sampleBanks") return sampleBanksSummary(result.sampleBanks);
     return bankSummary(result.combiBanks, COMBI_BANK_NAMES);
   }
 
   function buildTopicDetail(topic, result) {
     if (topic.key === "chunks") return buildChunkDetail(result.topLevelChunks);
     if (topic.key === "programBanks") return buildProgramBankDetail(result.programBanks);
+    if (topic.key === "sampleBanks") return buildSampleBankDetail(result.sampleBanks);
     return buildCombiBankDetail(result.combiBanks);
   }
 

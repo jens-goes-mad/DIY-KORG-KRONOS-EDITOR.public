@@ -718,6 +718,14 @@ function stereoMultisampleNames(bank) {
 function formatPlayedMultisample(z) {
   const number = String(z.msNumber).padStart(3, "0");
   const stereo = z.stereo ? " (stereo)" : "";
+  if (z.kind === "exs" && z.legacyBank < 0) {
+    // A listed EXs127+ library (generated ID, e.g. EXs272): no name list
+    // here, and how its stereo numbers count is open (format doc §8 #16).
+    return {
+      text: `EXs${z.exs}${z.name ? " " + z.name : ""} ${number}${stereo}`,
+      title: `Multisample ${z.msNumber} of Korg's EXs${z.exs} library (bank ${sampleBankId(z.uuid)}).`,
+    };
+  }
   if (z.kind === "rom" || z.kind === "exs" || z.kind === "oldRam") {
     const bank = legacyMultisampleBankName(z.legacyBank);
     const list = z.stereo ? stereoMultisampleNames(bank) : KORG_MULTISAMPLE_NAMES[bank];
@@ -742,6 +750,41 @@ function formatPlayedMultisample(z) {
 function sampleBankId(uuid) {
   const last = parseInt(uuid.slice(-2), 16);
   return uuid.slice(0, -2) + (last & 0xfe).toString(16).padStart(2, "0");
+}
+
+// One sample bank of getDatasetInternals()'s `sampleBanks` (kronos::
+// collectSampleBanks()): a short label ("ROM", "Sampling RAM", "EXs7",
+// "EXs272", "User bank"), the full one (adds a listed EXs127+ library's
+// name: "EXs272 KApro Showcase"), and the multisamples played as one line
+// ("3: 0 (stereo), 2, 44"; past `limit` numbers "... +N more" -- ROM alone
+// is ~600 -- with `full` holding the whole list for a tooltip).
+function sampleBankShortLabel(bank) {
+  if (bank.kind === "user") return "User bank";
+  if (bank.legacyBank >= 0) return legacyMultisampleBankName(bank.legacyBank);
+  if (bank.kind === "exs") return `EXs${bank.exs}`;
+  return "Invalid bank";
+}
+
+function sampleBankLabel(bank) {
+  const short = sampleBankShortLabel(bank);
+  return bank.name ? `${short} ${bank.name}` : short;
+}
+
+function sampleBankMultisamplesText(bank, limit = 40) {
+  const numbers = bank.multisamples.map((m) => `${m.msNumber}${m.stereo ? " (stereo)" : ""}`);
+  const full = `${numbers.length}: ${numbers.join(", ")}`;
+  if (numbers.length <= limit) return { text: full, full };
+  return { text: `${numbers.length}: ${numbers.slice(0, limit).join(", ")} ... +${numbers.length - limit} more`, full };
+}
+
+// The Internals topic's one-line summary: "None -- ..." or "4 banks: ROM,
+// Sampling RAM, EXs1, 1 user bank".
+function sampleBanksSummary(banks) {
+  if (banks.length === 0) return "None -- no HD-1 Program plays a multisample";
+  const user = banks.filter((b) => b.kind === "user").length;
+  const named = banks.filter((b) => b.kind !== "user").map(sampleBankShortLabel);
+  if (user) named.push(`${user} user bank${user === 1 ? "" : "s"}`);
+  return `${banks.length} bank${banks.length === 1 ? "" : "s"}: ${named.join(", ")}`;
 }
 
 // "attached" when a .KSC with this bank ID is attached to the dataset,

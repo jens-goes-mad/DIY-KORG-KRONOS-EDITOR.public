@@ -177,7 +177,8 @@ Hd1Multisamples hd1PlayedMultisamples(const uint8_t* record, size_t recordSize) 
 
 const std::vector<KnownKorgSampleBank>& knownKorgSampleBanks() {
     // "EXs272 KApro Showcase.KSC" (Korg, KRONOS 2 2015 extras):
-    // `#>uuid:fb8e96d4-...`; its PRELOAD_EXs272.KSC load script has the same ID.
+    // `#>uuid:fb8e96d4-...`; Korg's PRELOAD_EXs272.KSC (also a name list,
+    // only `#>` lines) has the same ID.
     static const std::vector<KnownKorgSampleBank> banks = {
         {"fb8e96d4-cef2-4d42-a1df-4c2537cf0cb6", 272, "KApro Showcase"},
     };
@@ -189,6 +190,59 @@ const KnownKorgSampleBank* findKnownKorgSampleBank(const uint8_t* uuid16) {
     for (const auto& bank : knownKorgSampleBanks())
         if (id == bank.bankId) return &bank;
     return nullptr;
+}
+
+void SampleBankCollector::addHd1Program(const uint8_t* record, size_t size) {
+    const std::string programName = decodeProgramFields(record, size, 0, 0).name;
+    std::set<std::string> banksHere;
+    bool userBankHere = false;
+    for (const auto& ms : hd1PlayedMultisamples(record, size).zones) {
+        if (ms.kind == MultisampleBankKind::Invalid) continue;
+        const std::string id = formatSampleBankUuid(ms.uuid, /*asBankId=*/true);
+        auto& bank = banks_[id];
+        if (bank.bankId.empty()) {
+            bank.bankId = id;
+            bank.kind = ms.kind;
+            bank.legacyBank = ms.legacyBank;
+            if (ms.kind == MultisampleBankKind::Exs) bank.exs = ms.legacyBank - 1;  // legacy bank 2 = EXs1 (§5.8)
+            if (const auto* known = ms.kind == MultisampleBankKind::Generated ? findKnownKorgSampleBank(ms.uuid) : nullptr) {
+                bank.exs = known->exs;
+                bank.name = known->name;
+            }
+        }
+        auto& use = bank.uses[ms.msNumber];
+        use.stereo = use.stereo || ms.stereo;
+        use.programNames.insert(programName);
+        if (banksHere.insert(id).second) ++bank.programs;
+        userBankHere = userBankHere || bank.isUserBank();
+    }
+    if (userBankHere) ++userBankPrograms_;
+}
+
+std::vector<SampleBankUse> SampleBankCollector::banks() const {
+    std::vector<SampleBankUse> result;
+    for (const auto& [id, bank] : banks_) result.push_back(bank);
+    // ROM, Old RAM, EXs by number, user banks by ID (the map's order).
+    const auto rank = [](const SampleBankUse& b) {
+        if (b.kind == MultisampleBankKind::Rom) return 0;
+        if (b.kind == MultisampleBankKind::OldRam) return 1;
+        return b.exs > 0 ? 2 : 3;
+    };
+    std::stable_sort(result.begin(), result.end(), [&](const SampleBankUse& a, const SampleBankUse& b) {
+        if (rank(a) != rank(b)) return rank(a) < rank(b);
+        return rank(a) == 2 && a.exs < b.exs;
+    });
+    return result;
+}
+
+SampleBankCollector collectSampleBanks(const PcgFile& pcg) {
+    SampleBankCollector collector;
+    for (const auto& program : pcg.programs()) {
+        if (program.bankType != ProgramBankType::Hd1 || looksLikeEmptyProgramName(program.name)) continue;
+        if (const auto bytes = pcg.programRecordBytes(program.bank, program.number))
+            collector.addHd1Program(bytes->data(), bytes->size());
+    }
+    return collector;
 }
 
 Hd1SampleSources hd1PlayedSampleSources(const uint8_t* record, size_t recordSize) {

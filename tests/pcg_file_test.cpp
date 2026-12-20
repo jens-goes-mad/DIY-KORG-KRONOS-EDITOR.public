@@ -195,6 +195,47 @@ void testMultisampleBankReferences() {
             CHECK_EQ(zones.back().msNumber, 44, "SGC MS 44");
         }
     }
+
+    // SampleBankCollector: one entry per bank (stereo bit cleared in the ID),
+    // a Program counted once per bank, EXs numbers for legacy and listed
+    // EXs127+ banks, user banks last.
+    {
+        auto program = [&](std::vector<std::pair<const uint8_t*, int>> zones, bool stereoFirst = false) {
+            std::vector<uint8_t> r = init;  // Single: up to 8 OSC1 zones
+            for (size_t z = 0; z < zones.size(); ++z) {
+                const size_t at = kOsc1 + z * kStride;
+                r[at] = static_cast<uint8_t>((r[at] & ~0x03) | 1);
+                std::copy(zones[z].first, zones[z].first + 16, r.begin() + static_cast<long>(at) + 1);
+                if (z == 0 && stereoFirst) r[at + 16] |= 1;
+                r[at + 18] = static_cast<uint8_t>(zones[z].second & 0xff);
+                r[at + 19] = static_cast<uint8_t>(zones[z].second >> 8);
+            }
+            return r;
+        };
+        const uint8_t exs272[16] = {0xfb, 0x8e, 0x96, 0xd4, 0xce, 0xf2, 0x4d, 0x42,
+                                    0xa1, 0xdf, 0x4c, 0x25, 0x37, 0xcf, 0x0c, 0xb6};
+        kronos::SampleBankCollector collector;
+        const auto a = program({{sgc, 44}, {sgc, 46}, {rom, 76}}, /*stereoFirst=*/true);  // SGC twice: counted once
+        const auto b = program({{exs272, 6}, {exs1, 3}, {oldRam, 0}, {sgc, 44}});
+        collector.addHd1Program(a.data(), a.size());
+        collector.addHd1Program(b.data(), b.size());
+        const auto banks = collector.banks();
+        std::string order;
+        for (const auto& bank : banks) order += bank.bankId.substr(0, 8) + ":" + std::to_string(bank.exs) + " ";
+        CHECK_EQ(order, std::string("4b4f5247:0 4b4f5247:0 4b4f5247:1 fb8e96d4:272 021cb7e1:0 "),
+                 "banks: ROM, Old RAM, EXs1, EXs272, then the user bank");
+        if (banks.size() == 5) {
+            CHECK(banks[0].kind == MultisampleBankKind::Rom && banks[1].kind == MultisampleBankKind::OldRam);
+            CHECK_EQ(banks[3].name, std::string("KApro Showcase"), "listed EXs127+ library named");
+            CHECK(!banks[3].isUserBank() && banks[4].isUserBank());
+            CHECK_EQ(banks[4].bankId, std::string("021cb7e1-822b-4b50-955f-4288f163f8a8"), "user bank ID as its KSC writes it");
+            CHECK_EQ(banks[4].programs, 2, "a Program playing a bank twice counts once");
+            CHECK_EQ(static_cast<int>(banks[4].uses.size()), 2, "MS 44 and 46");
+            CHECK(banks[4].uses.at(44).stereo && !banks[4].uses.at(46).stereo);
+            CHECK_EQ(banks[0].programs, 1, "ROM: one Program");
+        }
+        CHECK_EQ(collector.userBankPrograms(), 2, "both Programs play the user bank");
+    }
 }
 
 // parseKsc() against verbatim excerpts of the three real KSC kinds (format

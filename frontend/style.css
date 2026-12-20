@@ -1602,6 +1602,31 @@ td.has-comment {
   text-decoration: line-through;
 }
 
+/* Sample banks topic: the bank list as a plain narrow table, UUIDs in
+   monospace so they line up and can be compared by eye. */
+.internals-sample-banks {
+  padding-top: 8px;
+  margin-bottom: 8px;
+}
+
+.internals-sample-bank-table {
+  font-size: 12px;
+  table-layout: fixed;
+  margin-bottom: 4px !important;
+}
+
+.internals-sample-bank-table .internals-bank-id {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  white-space: nowrap;
+  user-select: text;
+}
+
+.internals-sample-bank-table .internals-ms-list {
+  color: var(--text-dim);
+  word-break: break-word;
+}
+
 .internals-table-wrap {
   border: 1px solid var(--border);
   border-radius: 4px;

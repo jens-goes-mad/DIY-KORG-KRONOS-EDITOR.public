@@ -239,28 +239,13 @@ function createProgramsPanel(
   }
 
   // A greyed-out bank button (a bank this file leaves out, 2026-12-19):
-  // offers to add it as an empty bank of either engine type.
+  // pane.js's shared "Init bank as HD-1/EXi" menu. The new bank's filter
+  // button ends up pressed, so its rows are visible.
   function showAddBankMenu(ev, bank) {
-    showRowContextMenu(ev, [
-      { label: "Init bank as HD-1…", onSelect: () => addBank(bank, 0) },
-      { label: "Init bank as EXi…", onSelect: () => addBank(bank, 1) },
-    ]);
-  }
-
-  // Adds the bank (EditorBridge::addProgramBank(): 128 Init Programs) and
-  // shows it -- its filter button pressed, so the new rows are visible.
-  async function addBank(bank, bankType) {
-    const bankName = PROGRAM_BANK_NAMES[bank];
-    const typeName = programBankTypeName(bankType);
-    const confirmed = await window.showConfirmDialog(
-      `Add ${bankName} to this file as an ${typeName} bank with 128 empty Init Programs? ` +
-        `Only ${typeName} Programs can be copied into it. When this file is loaded into the Kronos, ` +
-        `it then also replaces ${bankName} there (a file without the bank leaves it alone).`,
-      { confirmLabel: "Add bank" }
-    );
-    if (!confirmed) return;
-    programBankFilter.add(bank);
-    await onAddProgramBank(getDatasetId(), bank, bankType);
+    showAddProgramBankMenu(ev, bank, async (bankType) => {
+      programBankFilter.add(bank);
+      await onAddProgramBank(getDatasetId(), bank, bankType);
+    });
   }
 
   function refreshBankButtons() {

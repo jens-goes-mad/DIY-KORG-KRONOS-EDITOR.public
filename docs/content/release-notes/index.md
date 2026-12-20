@@ -28,6 +28,16 @@ in the repo for that level of detail).
 - The header **⋯** of the Programs/Combis tables only appears while the table shows rows.
 - **filter Init Programs** checkbox beside None / All / Invert on the Programs tab: hides the
   empty slots (by name -- Korg's and this app's Init names; their content differs between files).
+- **Internals -> Sample banks (UUID)**: every sample bank the file's HD-1 Programs play -- ROM,
+  Sampling RAM, Korg EXs libraries (EXs272 included) and user banks -- with its bank ID, how
+  many Programs play it and which multisamples. Multisamples played only through Wave
+  Sequences or Drum Kits aren't counted yet.
+- **Internals -> Program banks**: a bank the file leaves out offers the same **Init bank as
+  HD-1 / EXi** as the Programs tab.
+- A Program's sample list now shows EXs272 zones as "EXs272 KApro Showcase", not as a user bank
+  (the icon already counted them as Korg EXs).
+- Fixed: the in-app **Usage Guide** was blank since the Print Setlist release (two code marks
+  ended its text early).
 - **Cross Dataset: the same name with different padding is no longer "Renamed"**. Korg files
   fill short Program names with spaces or with zero bytes; two otherwise identical Programs
   now count as the same sound (Moved / Duplicates) instead of renamed.

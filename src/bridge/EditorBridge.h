@@ -507,7 +507,9 @@ public:
 
     // [datasetId] -> {ok, topLevelChunks:[...], programBanks:[{index,
     // bankType, numRecords, bytesPerRecord}...], combiBanks:[{index,
-    // numRecords, bytesPerRecord}...]} or {ok:false, error}. Backs the
+    // numRecords, bytesPerRecord}...], sampleBanks:[{bankId, kind, legacyBank,
+    // exs, name, programs, multisamples:[{msNumber, stereo}...]}...]} or
+    // {ok:false, error}. sampleBanks: kronos::collectSampleBanks(). Backs the
     // "Internals" pane -- see PcgFile::topLevelChunkTags()/
     // programBankInfo()/combiBankInfo()'s own doc comments (`index` is the
     // real bank number, from DIV1; banks the file leaves out aren't listed).

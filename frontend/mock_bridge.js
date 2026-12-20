@@ -625,6 +625,19 @@
         { index: 0, numRecords: 3, bytesPerRecord: 4048 },
         { index: 1, numRecords: 3, bytesPerRecord: 4048 },
       ],
+      // kronos::collectSampleBanks() over getProgramUsage()'s mock zones below
+      // (ROM 76, stereo EXs3 0, the real SGC SAMPLES bank 44), plus Korg's
+      // EXs272 by its generated ID; program counts invented.
+      sampleBanks: [
+        { bankId: "4b4f5247-0000-0000-0000-00004d530000", kind: "rom", legacyBank: 0, exs: 0, name: "", programs: 4,
+          multisamples: [{ msNumber: 76, stereo: false }] },
+        { bankId: "4b4f5247-0000-0000-0000-00004d530008", kind: "exs", legacyBank: 4, exs: 3, name: "", programs: 4,
+          multisamples: [{ msNumber: 0, stereo: true }] },
+        { bankId: "fb8e96d4-cef2-4d42-a1df-4c2537cf0cb6", kind: "exs", legacyBank: -1, exs: 272, name: "KApro Showcase", programs: 1,
+          multisamples: [{ msNumber: 6, stereo: true }] },
+        { bankId: "021cb7e1-822b-4b50-955f-4288f163f8a8", kind: "user", legacyBank: -1, exs: 0, name: "", programs: 4,
+          multisamples: [{ msNumber: 44, stereo: false }] },
+      ],
     });
   };
 
@@ -654,16 +667,18 @@
             ),
           }))
       : [];
-    // EditorBridge::programSamplesToValue(): a ROM, a stereo EXs and a user-bank
-    // zone (the real SGC SAMPLES UUID) on HD-1 Programs; EXi -> mode -1.
+    // EditorBridge::programSamplesToValue(): a ROM, a stereo EXs, a stereo
+    // EXs272 (generated ID) and a user-bank zone (the real SGC SAMPLES UUID)
+    // on HD-1 Programs; EXi -> mode -1.
     const samples =
       mockBankType(bank) === 0
         ? {
             oscillatorMode: 1,
             zones: [
-              { oscillator: 0, zone: 0, kind: "rom", legacyBank: 0, uuid: "4b4f5247-0000-0000-0000-00004d530000", stereo: false, msNumber: 76 },
-              { oscillator: 0, zone: 1, kind: "exs", legacyBank: 4, uuid: "4b4f5247-0000-0000-0000-00004d530009", stereo: true, msNumber: 0 },
-              { oscillator: 1, zone: 0, kind: "user", legacyBank: -1, uuid: "021cb7e1-822b-4b50-955f-4288f163f8a8", stereo: false, msNumber: 44 },
+              { oscillator: 0, zone: 0, kind: "rom", legacyBank: 0, exs: 0, name: "", uuid: "4b4f5247-0000-0000-0000-00004d530000", stereo: false, msNumber: 76 },
+              { oscillator: 0, zone: 1, kind: "exs", legacyBank: 4, exs: 3, name: "", uuid: "4b4f5247-0000-0000-0000-00004d530009", stereo: true, msNumber: 0 },
+              { oscillator: 0, zone: 2, kind: "exs", legacyBank: -1, exs: 272, name: "KApro Showcase", uuid: "fb8e96d4-cef2-4d42-a1df-4c2537cf0cb7", stereo: true, msNumber: 6 },
+              { oscillator: 1, zone: 0, kind: "user", legacyBank: -1, exs: 0, name: "", uuid: "021cb7e1-822b-4b50-955f-4288f163f8a8", stereo: false, msNumber: 44 },
             ],
           }
         : { oscillatorMode: -1, zones: [] };

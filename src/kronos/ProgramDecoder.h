@@ -2,7 +2,10 @@
 
 #include <cstdint>
 #include <cstddef>
+#include <map>
+#include <set>
 #include <string>
+#include <vector>
 
 #include "PcgFile.h"
 
@@ -183,6 +186,42 @@ Hd1Multisamples hd1PlayedMultisamples(const uint8_t* record, size_t recordSize);
 // case). `asBankId`: byte 15 bit 0 (the stereo flag, see above) cleared --
 // the ID as the bank's .KSC writes it (`#uuid:`).
 std::string formatSampleBankUuid(const uint8_t* uuid16, bool asBankId);
+
+// Every sample bank a set of HD-1 Programs plays (hd1PlayedMultisamples()
+// over each record, same rules), one entry per bank -- the "which banks
+// must the Kronos have" list: the Internals view shows it, the private
+// library's sample needs are built on it. Multisamples played only through
+// Wave Sequences or Drum Kits are not seen (not decoded, §5.10).
+struct MultisampleUse {
+    bool stereo = false;                  // any zone plays it with the stereo flag (§5.8)
+    std::set<std::string> programNames;   // the Programs playing it
+};
+struct SampleBankUse {
+    std::string bankId;  // formatSampleBankUuid(uuid, asBankId = true): the ID as its .KSC writes it
+    MultisampleBankKind kind = MultisampleBankKind::Invalid;
+    int legacyBank = -1;  // 0 ROM, 1 Old RAM, 2 = EXs1 ... for a legacy ID; -1 otherwise
+    int exs = 0;          // EXs number: legacy EXs1-126 or a listed EXs127+ library; 0 otherwise
+    std::string name;     // the listed EXs127+ library's name; empty otherwise
+    std::map<int, MultisampleUse> uses;  // by MS Number
+    int programs = 0;     // Programs playing this bank, each counted once
+    bool isUserBank() const { return kind == MultisampleBankKind::Generated && exs == 0; }
+};
+class SampleBankCollector {
+public:
+    // One Program's record (HD-1 layout; an EXi record must not be passed).
+    void addHd1Program(const uint8_t* record, size_t size);
+    // ROM, Old RAM, EXs by number, then user banks by ID.
+    std::vector<SampleBankUse> banks() const;
+    // Programs playing any user bank, each counted once.
+    int userBankPrograms() const { return userBankPrograms_; }
+
+private:
+    std::map<std::string, SampleBankUse> banks_;
+    int userBankPrograms_ = 0;
+};
+// The banks a whole file's non-empty HD-1 Programs play (empty slots by
+// looksLikeEmptyProgramName(), as the Init filter and the library count them).
+SampleBankCollector collectSampleBanks(const PcgFile& pcg);
 
 // The one place a ProgramInfo (PcgFile.h) is built from a record's bytes --
 // decodeProgramFields() + hashProgramRecord() + hd1PlayedSampleSources()

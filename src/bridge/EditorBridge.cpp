@@ -952,9 +952,27 @@ choc::value::Value EditorBridge::getProgramUsage(const choc::value::ValueView& a
     return result;
 }
 
+namespace {
+
+// A sample bank's kind as the frontend names it (format doc §5.8).
+std::string sampleBankKindName(kronos::MultisampleBankKind kind) {
+    switch (kind) {
+        case kronos::MultisampleBankKind::Rom: return "rom";
+        case kronos::MultisampleBankKind::OldRam: return "oldRam";
+        case kronos::MultisampleBankKind::Exs: return "exs";
+        case kronos::MultisampleBankKind::Generated: return "user";
+        case kronos::MultisampleBankKind::Invalid: break;
+    }
+    return "invalid";
+}
+
+}  // namespace
+
 // The multisamples an HD-1 Program's zones play (kronos::hd1PlayedMultisamples(),
 // format doc §5.8): {oscillatorMode, zones:[{oscillator, zone, kind, legacyBank,
-// uuid, stereo, msNumber}]}, kind "rom"/"oldRam"/"exs"/"user"/"invalid". IDs only --
+// exs, name, uuid, stereo, msNumber}]}, kind "rom"/"oldRam"/"exs"/"user"/"invalid";
+// "exs" also for a listed EXs127+ library (exs 272, name "KApro Showcase",
+// legacyBank -1); exs 0 when not EXs. IDs only --
 // pane-program-editor.js names ROM/EXs multisamples itself. oscillatorMode -1 (no
 // zones) for an EXi Program, whose record holds other data there.
 choc::value::Value EditorBridge::programSamplesToValue(const kronos::PcgFile& file, int bank, int number) {
@@ -973,15 +991,12 @@ choc::value::Value EditorBridge::programSamplesToValue(const std::vector<uint8_t
         auto z = choc::value::createObject("PlayedMultisample");
         z.setMember("oscillator", ms.oscillator);
         z.setMember("zone", ms.zone);
-        const char* kind = "invalid";
-        switch (ms.kind) {
-            case kronos::MultisampleBankKind::Rom: kind = "rom"; break;
-            case kronos::MultisampleBankKind::OldRam: kind = "oldRam"; break;
-            case kronos::MultisampleBankKind::Exs: kind = "exs"; break;
-            case kronos::MultisampleBankKind::Generated: kind = "user"; break;
-            case kronos::MultisampleBankKind::Invalid: break;
-        }
-        z.setMember("kind", std::string(kind));
+        // A listed EXs127+ library (generated ID, e.g. EXs272) is Korg EXs,
+        // not a user bank -- the same rule as the icon and the Internals list.
+        const auto* known = ms.kind == kronos::MultisampleBankKind::Generated ? kronos::findKnownKorgSampleBank(ms.uuid) : nullptr;
+        z.setMember("kind", known ? std::string("exs") : sampleBankKindName(ms.kind));
+        z.setMember("exs", known ? known->exs : ms.kind == kronos::MultisampleBankKind::Exs ? ms.legacyBank - 1 : 0);
+        z.setMember("name", std::string(known ? known->name : ""));
         z.setMember("legacyBank", ms.legacyBank);
         z.setMember("uuid", kronos::formatSampleBankUuid(ms.uuid, /*asBankId=*/false));
         z.setMember("stereo", ms.stereo);
@@ -1317,6 +1332,30 @@ choc::value::Value EditorBridge::getDatasetInternals(const choc::value::ValueVie
         combiBanks.addArrayElement(v);
     }
     result.setMember("combiBanks", combiBanks);
+
+    // Every sample bank the file's non-empty HD-1 Programs play
+    // (kronos::collectSampleBanks()): kind "exs" also for a listed EXs127+
+    // library, whose ID is generated.
+    auto sampleBanks = choc::value::createEmptyArray();
+    for (const auto& bank : kronos::collectSampleBanks(*file).banks()) {
+        auto v = choc::value::createObject("SampleBankUse");
+        v.setMember("bankId", bank.bankId);
+        v.setMember("kind", bank.exs > 0 ? std::string("exs") : sampleBankKindName(bank.kind));
+        v.setMember("legacyBank", bank.legacyBank);
+        v.setMember("exs", bank.exs);
+        v.setMember("name", bank.name);
+        v.setMember("programs", bank.programs);
+        auto multisamples = choc::value::createEmptyArray();
+        for (const auto& [msNumber, use] : bank.uses) {
+            auto m = choc::value::createObject("MultisampleUse");
+            m.setMember("msNumber", msNumber);
+            m.setMember("stereo", use.stereo);
+            multisamples.addArrayElement(m);
+        }
+        v.setMember("multisamples", multisamples);
+        sampleBanks.addArrayElement(v);
+    }
+    result.setMember("sampleBanks", sampleBanks);
 
     return result;
 }

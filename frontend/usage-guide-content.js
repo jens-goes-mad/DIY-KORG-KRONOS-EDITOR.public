@@ -50,7 +50,10 @@ small screen.
   (Shift+click: show it in the opposite pane). The "by bank pair" view
   resolves every duplicate between two banks at once, e.g. keep U-C,
   clear the U-CC copies.
-- **Internals**: raw structural info, mostly for debugging the file itself.
+- **Internals**: raw structural info, mostly for debugging the file itself. **Sample banks (UUID)**
+  lists every sample bank the file's HD-1 Programs play, by bank ID -- what another Kronos needs
+  installed and loaded besides ROM (Wave Sequence and Drum Kit samples not counted yet). A
+  missing bank under **Program banks** can be added there too (Init bank as HD-1 / EXi).
 
 The filter box does a live, display-only substring search -- it narrows what
 you see, never what's actually in the file. Setlist's **A-Z / Z-A** buttons
@@ -136,8 +139,8 @@ shows a different Set List of the same dataset), **Reset entries** (the rows
 shown), **Compact Setlist** (songs move up, empty slots to the end) and
 **Print Setlist** (a leadsheet of song names and comments, two pages per A4
 sheet, opened in your browser -- print it or save it as PDF from there; macOS
-only for now). A `---- SET BREAK ----` slot ends a set (each set starts on a
-new page); a `---- GIG 2025-10-28 ----` slot puts the gig date in every page
+only for now). A \`---- SET BREAK ----\` slot ends a set (each set starts on a
+new page); a \`---- GIG 2025-10-28 ----\` slot puts the gig date in every page
 header.
 
 ## Cross-links and navigating between panes

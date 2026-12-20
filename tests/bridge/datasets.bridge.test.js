@@ -71,6 +71,10 @@ run(async () => {
 
   const internals = await getDatasetInternals(1);
   check("getDatasetInternals: top-level chunks", internals.topLevelChunks, ["DIV1", "SLS1", "PRG1", "CMB1"]);
+  // 32-byte synthetic records are too short to hold zones (kronos::
+  // collectSampleBanks() reads nothing); the entry shape is covered by the
+  // mock-drift test's mock side and pcg_file_test's collector checks.
+  check("getDatasetInternals: no sample banks in 32-byte records", internals.sampleBanks, []);
 
   // --- errors the frontend has to handle ---
   check("isDatasetDirty on an unknown dataset: {ok:false, error}",
